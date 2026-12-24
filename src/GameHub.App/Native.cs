@@ -1,0 +1,71 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace GameHub.App;
+
+internal static class Native
+{
+    public const int WM_WINDOWPOSCHANGING = 0x0046, WM_HOTKEY = 0x0312, WM_MOUSEACTIVATE = 0x0021,
+        WM_DISPLAYCHANGE = 0x007E, WM_SETTINGCHANGE = 0x001A, WM_MOUSEHWHEEL = 0x020E;
+    public const int MA_NOACTIVATE = 3;
+    public const int GWL_EXSTYLE = -20, GWLP_HWNDPARENT = -8;
+    public const long WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
+    public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10;
+    public const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_NOREPEAT = 0x4000;
+    public static readonly nint HWND_BOTTOM = 1, HWND_TOPMOST = -1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WINDOWPOS { public nint hwnd, hwndInsertAfter; public int x, y, cx, cy; public uint flags; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XInputState
+    {
+        public uint Packet;
+        public ushort Buttons;
+        public byte LeftTrigger, RightTrigger;
+        public short LeftX, LeftY, RightX, RightY;
+    }
+
+    public delegate void WinEventProc(nint hook, uint ev, nint hwnd, int obj, int child, uint thread, uint time);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern nint GetWindowLongPtr(nint h, int i);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern nint SetWindowLongPtr(nint h, int i, nint v);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(nint h, nint after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern bool RegisterHotKey(nint h, int id, uint mod, uint vk);
+    [DllImport("user32.dll")] public static extern bool UnregisterHotKey(nint h, int id);
+    [DllImport("user32.dll")] public static extern nint GetTopWindow(nint h);
+    [DllImport("user32.dll")] public static extern nint GetWindow(nint h, uint cmd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern nint FindWindowEx(nint parent, nint after, string? cls, string? title);
+    [DllImport("user32.dll")] public static extern nint SetWinEventHook(uint min, uint max, nint mod, WinEventProc proc, uint pid, uint tid, uint flags);
+    [DllImport("user32.dll")] public static extern bool UnhookWinEvent(nint hook);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, out nint icon, out uint id, uint count, uint flags);
+    [DllImport("user32.dll")] public static extern bool DestroyIcon(nint icon);
+    [DllImport("xinput1_4.dll")] public static extern uint XInputGetState(uint user, out XInputState state);
+
+    [DllImport("user32.dll")] private static extern nint GetDC(nint h);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint h, nint dc);
+    [DllImport("gdi32.dll")] private static extern int GetDeviceCaps(nint dc, int index);
+
+    public static int RefreshRate()
+    {
+        const int verticalRefresh = 116;
+        var dc = GetDC(0);
+        var rate = GetDeviceCaps(dc, verticalRefresh);
+        ReleaseDC(0, dc);
+        return Math.Clamp(rate, 60, 240);
+    }
+
+    /// <summary>True when the window that holds the desktop icons is in front of <paramref name="hwnd"/>.</summary>
+    public static bool DesktopCovers(nint hwnd)
+    {
+        const uint next = 2;
+        for (var h = GetTopWindow(0); h != 0; h = GetWindow(h, next))
+        {
+            if (h == hwnd) return false;
+            if (FindWindowEx(h, 0, "SHELLDLL_DefView", null) != 0) return true;
+        }
+        return false;
+    }
+}
