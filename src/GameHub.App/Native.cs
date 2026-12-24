@@ -38,6 +38,7 @@ internal static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern nint FindWindowEx(nint parent, nint after, string? cls, string? title);
     [DllImport("user32.dll")] public static extern nint SetWinEventHook(uint min, uint max, nint mod, WinEventProc proc, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(nint hook);
+    [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, out nint icon, out uint id, uint count, uint flags);

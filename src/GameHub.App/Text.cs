@@ -36,6 +36,9 @@ public static class Text
         };
     }
 
+    public static string Day(DateTimeOffset when) =>
+        when.LocalDateTime.ToString(when.LocalDateTime.Year == DateTime.Today.Year ? "d 'de' MMMM" : "d 'de' MMMM 'de' yyyy", Es);
+
     public static string State(HubGame g, bool running) => running ? "En ejecución" : g.State switch
     {
         InstallState.UpdatePending => "Actualización pendiente en Steam",

@@ -1,0 +1,967 @@
+using System.Collections.Specialized;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using GameHub.Core;
+
+namespace GameHub.App;
+
+/// <summary>One thing in the tray.</summary>
+public sealed record Tile(string Title, string Detail, HubGame? Game = null, HubItem? Item = null, string? Glyph = null);
+
+/// <summary>
+/// A bar of glass on the wallpaper. At rest it only shows its widgets; under the pointer it divides into a
+/// tray with the things of one section and a selector to change section or search.
+/// </summary>
+public sealed class DockWindow : Window
+{
+    // Room around the glass for its shadow, and the distance between its two halves.
+    private const double Pad = 48, Join = 14, Step = 80;
+    private const string SearchId = "?";
+
+    private readonly Desk _desk;
+    private readonly Hub _hub;
+    private readonly string _id;
+    private readonly Glass _glass = new();
+    private readonly Canvas _root = new();
+    private readonly Border _hit = new() { Background = Ui.Brush(Color.FromArgb(1, 0, 0, 0)) };
+    private readonly Border _rest = new() { IsHitTestVisible = false };
+    private readonly Canvas _tray = new() { ClipToBounds = true };
+    private readonly Canvas _sheet = new();
+    private readonly TranslateTransform _scroll = new();
+    private readonly Border _thumb = new() { Width = 3, CornerRadius = new CornerRadius(1.5), IsHitTestVisible = false };
+    private readonly TextBlock _caption = Ui.Words("", 15, weight: FontWeights.Medium);
+    private readonly Grid _selector = new();
+    private readonly TextBox _box = new() { Style = Ui.Look("BareBox") };
+    private readonly DispatcherTimer _hover = new(), _after = new() { Interval = TimeSpan.FromMilliseconds(280) }, _message = new() { Interval = TimeSpan.FromSeconds(3.5) };
+    private readonly Dictionary<int, FrameworkElement> _made = [];
+
+    private TextBlock? _hint;
+    private nint _handle;
+    private WallShot? _shot, _dressed;
+    private double _dressedBlur = -1;
+    private DateTime _takenAt;
+    private bool _open, _wanted, _searching, _dragging, _light, _ordering, _retake = true;
+    private int _held, _dress, _first, _selected = -1, _columns = 1, _lines = 1, _wheel;
+    private string _section = "";
+    private List<Tile> _tiles = [];
+    private CellSize _cell;
+    private Blob _a, _b;
+
+    private readonly record struct CellSize(double W, double H, double GapX, double GapY, bool Named);
+
+    public DockWindow(Desk desk, string id)
+    {
+        (_desk, _hub, _id) = (desk, desk.Hub, id);
+        (WindowStyle, AllowsTransparency, Background, ResizeMode, ShowInTaskbar, ShowActivated, Title) = (WindowStyle.None, true, null, ResizeMode.NoResize, false, false, "Desktop Hub");
+        AllowDrop = true;
+        Ui.Tone(Resources, false);
+        _sheet.RenderTransform = _scroll;
+        _tray.Children.Add(_sheet);
+        _thumb.Paint(Border.BackgroundProperty, "GlassFill2");
+        (_caption.TextAlignment, _caption.TextTrimming, _caption.IsHitTestVisible) = (TextAlignment.Center, TextTrimming.CharacterEllipsis, false);
+        AutomationProperties.SetLiveSetting(_caption, AutomationLiveSetting.Polite);
+        foreach (var e in new UIElement[] { _glass, _hit, _rest, _tray, _thumb, _caption, _selector }) _root.Children.Add(e);
+        foreach (var e in new UIElement[] { _tray, _thumb, _caption, _selector }) { e.Opacity = 0; e.Visibility = Visibility.Hidden; }
+        Content = _root;
+        AutomationProperties.SetName(_box, "Buscar en todo");
+
+        MouseMove += (_, e) => Follow(InZone(e.GetPosition(_root)));
+        MouseLeave += (_, _) => Follow(false);
+        _hover.Tick += (_, _) => { _hover.Stop(); if (_held == 0 && !_searching && !_dragging) SetOpen(_wanted); };
+        _after.Tick += (_, _) => Settle();
+        _message.Tick += (_, _) => { _message.Stop(); Describe(); };
+        _hit.MouseLeftButtonUp += (_, _) => SetOpen(true);
+        MouseRightButtonUp += (_, e) => { if (!e.Handled) BarMenu(); };
+        PreviewMouseWheel += (_, e) => { OnWheel(-e.Delta); e.Handled = true; };
+        PreviewKeyDown += OnKey;
+        _box.TextChanged += (_, _) => { if (_hint is not null) _hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden; if (_searching) { _first = 0; Fill(animate: false); } };
+        Deactivated += (_, _) => { if (_searching && _held == 0) EndSearch(close: true); };
+        DragEnter += OnDrag;
+        DragOver += OnDrag;
+        DragLeave += (_, _) => Follow(false);
+        Drop += OnDrop;
+
+        _hub.GamesChanged += Reload;
+        _hub.ItemsChanged += Reload;
+        _hub.RunningChanged += Describe;
+        _hub.Notified += Say;
+        _desk.Pulse.Changed += OnPulse;
+    }
+
+    private DockConfig Config => _hub.Settings.Docks.FirstOrDefault(d => d.Id == _id) ?? new DockConfig { Id = _id };
+    private double S => Config.Size / 100;
+    private bool Upright => Config.Edge is DockEdge.Left or DockEdge.Right;
+    private bool Animated => _hub.Settings.Animations;
+    private List<HubSection> Sections => _hub.Settings.Sections.Where(s => s.Visible && s.DockId == _id).ToList();
+    private HubSection? Current => _section == SearchId ? null : _hub.Section(_section);
+    public bool SeesLiveWallpaper => _shot?.Live == true;
+
+    public void Prepare()
+    {
+        _handle = new WindowInteropHelper(this).EnsureHandle();
+        var style = Native.GetWindowLongPtr(_handle, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_handle, Native.GWL_EXSTYLE, style | (nint)(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE));
+        HwndSource.FromHwnd(_handle)!.AddHook(OnMessage);
+        Apply();
+        Show();
+        Order();
+    }
+
+    /// <summary>Takes the settings again: place, size, glass, widgets and sections.</summary>
+    public void Apply()
+    {
+        var sections = Sections;
+        if (_section != SearchId && sections.All(s => s.Id != _section)) _section = sections.FirstOrDefault()?.Id ?? "";
+        BuildRest();
+        BuildSelector();
+        if (_open) Fill(animate: false); else Arrange(animate: false);
+        _ = DressAsync();
+    }
+
+    public void Retake()
+    {
+        _retake = true;
+        _ = DressAsync();
+    }
+
+    // ---- Geometry ----
+
+    private static CellSize Cell(bool search, HubSection? section, List<Tile> tiles, double s, int room)
+    {
+        if (search) return new(100 * s, 124 * s, 8 * s, 8 * s, true);
+        if (section?.Kind == SectionKind.Games) return new(66 * s, 99 * s, 14 * s, 14 * s, false);
+        var items = tiles.Where(t => t.Item is not null).Select(t => t.Item!).ToList();
+        var pages = items.Count(i => i.Look == ItemLook.Page) * 2 > items.Count;
+        // Folders all look alike, and nobody recognises dozens of icons at a glance.
+        var named = section?.ShowNames ?? (items.Any(i => i.IsFolder) || !pages && items.Count > room);
+        if (pages) return named ? new(104 * s, 136 * s, 6 * s, 8 * s, true) : new(74 * s, 97 * s, 14 * s, 16 * s, false);
+        return named ? new(100 * s, 98 * s, 6 * s, 8 * s, true) : new(62 * s, 62 * s, 18 * s, 18 * s, false);
+    }
+
+    /// <summary>The largest tray that the settings ask for and the screen allows.</summary>
+    private Size Room()
+    {
+        var area = SystemParameters.WorkArea;
+        double s = S, along = Math.Clamp(_hub.Settings.Columns, 4, 16) * Step * s - 14 * s, across = Math.Clamp(_hub.Settings.Rows, 1, 5) * 113 * s - 14 * s;
+        return Upright
+            ? new Size(Math.Min(area.Width * 0.5, Math.Clamp(_hub.Settings.Rows, 1, 5) * Step * s - 14 * s), Math.Min(area.Height - 2 * Config.Gap - 60 * s, along))
+            : new Size(Math.Min(area.Width - 2 * Config.Gap - 80 * s, along), Math.Min(area.Height * 0.7, across));
+    }
+
+    private void Arrange(bool animate)
+    {
+        double s = S, round = _hub.Settings.Glass.Round / 100;
+        var config = Config;
+        var area = SystemParameters.WorkArea;
+        var room = Room();
+        var upright = Upright;
+
+        // The window always has the size of the fullest tray, so opening it never resizes anything.
+        var selector = SelectorSize();
+        double sideX = 56 * s, topY = 22 * s, captionH = 50 * s;
+        double fullW, fullH;
+        if (upright)
+        {
+            fullW = room.Width + 60 * s + 24 * s + Join + 210 * s;
+            fullH = Math.Max(room.Height + 80 * s, selector.Height);
+        }
+        else
+        {
+            fullW = Math.Max(room.Width + sideX + 40 * s, selector.Width);
+            fullH = room.Height + 70 * s + topY + captionH + Join + 56 * s;
+        }
+        double width = Math.Ceiling(fullW + 2 * Pad), height = Math.Ceiling(fullH + 2 * Pad);
+        var (left, top) = (config.Edge, config.Align) switch
+        {
+            (DockEdge.Left, _) => (area.Left + config.Gap - Pad, Along(area.Top, area.Bottom, height)),
+            (DockEdge.Right, _) => (area.Right - config.Gap + Pad - width, Along(area.Top, area.Bottom, height)),
+            (DockEdge.Top, _) => (Along(area.Left, area.Right, width), area.Top + config.Gap - Pad),
+            _ => (Along(area.Left, area.Right, width), area.Bottom - config.Gap + Pad - height),
+        };
+        double Along(double from, double to, double size) => config.Align switch
+        {
+            0 => from + config.Gap - Pad,
+            2 => to - config.Gap + Pad - size,
+            _ => from + (to - from - size) / 2,
+        };
+        (left, top) = (Math.Round(left), Math.Round(top));
+        var moved = Math.Abs(Left - left) > 0.5 || Math.Abs(Top - top) > 0.5 || Math.Abs(Width - width) > 0.5 || Math.Abs(Height - height) > 0.5 || double.IsNaN(Left);
+        if (moved)
+        {
+            (Width, Height, Left, Top) = (width, height, left, top);
+            (_glass.Width, _glass.Height) = (width, height);
+            _retake = true;
+            animate = false;
+        }
+
+        // Where each shape goes.
+        var rest = RestSize();
+        Rect a, b = default;
+        if (_open)
+        {
+            double columnsW = _columns * _cell.W + (_columns - 1) * _cell.GapX, linesH = _lines * _cell.H + (_lines - 1) * _cell.GapY;
+            a = upright
+                ? At(new Size(columnsW + 48 * s, linesH + 48 * s))
+                : At(new Size(Math.Max(columnsW + sideX, (_tiles.Count < 2 ? 470 : 330) * s), linesH + topY + captionH));
+            b = config.Edge switch
+            {
+                DockEdge.Bottom => new Rect(Beside(a.Left, a.Right, selector.Width), a.Top - Join - selector.Height, selector.Width, selector.Height),
+                DockEdge.Top => new Rect(Beside(a.Left, a.Right, selector.Width), a.Bottom + Join, selector.Width, selector.Height),
+                DockEdge.Left => new Rect(a.Right + Join, Beside(a.Top, a.Bottom, selector.Height), selector.Width, selector.Height),
+                _ => new Rect(a.Left - Join - selector.Width, Beside(a.Top, a.Bottom, selector.Height), selector.Width, selector.Height),
+            };
+            double Beside(double from, double to, double size) => config.Align switch { 0 => from, 2 => to - size, _ => from + (to - from - size) / 2 };
+
+            var x = a.Left + (a.Width - columnsW) / 2;
+            var y = a.Top + (upright ? 24 * s : topY);
+            // A little more than the tiles, so that an enlarged one is not cut.
+            var spare = Math.Min(8, _cell.GapY);
+            Place(_tray, new Rect(x - spare, y - spare, columnsW + 2 * spare, linesH + 2 * spare));
+            Canvas.SetLeft(_sheet, spare);
+            Canvas.SetTop(_sheet, spare);
+            if (upright) Place(_caption, new Rect(b.Left + 22 * s, b.Bottom - 74 * s, Math.Max(0, b.Width - 40 * s), 56 * s));
+            else Place(_caption, new Rect(a.Left + 24 * s, a.Bottom - 37 * s, Math.Max(0, a.Width - 48 * s), 26 * s));
+            Place(_selector, b);
+            PlaceThumb(a, y, linesH);
+        }
+        else a = At(rest);
+
+        Rect At(Size size) => config.Edge switch
+        {
+            DockEdge.Bottom => new Rect(OnAxis(width, size.Width), height - Pad - size.Height, size.Width, size.Height),
+            DockEdge.Top => new Rect(OnAxis(width, size.Width), Pad, size.Width, size.Height),
+            DockEdge.Left => new Rect(Pad, OnAxis(height, size.Height), size.Width, size.Height),
+            _ => new Rect(width - Pad - size.Width, OnAxis(height, size.Height), size.Width, size.Height),
+        };
+        double OnAxis(double whole, double size) => config.Align switch { 0 => Pad, 2 => whole - Pad - size, _ => (whole - size) / 2 };
+
+        _a = Blob.From(a, _open ? 34 * s * round : Math.Min(a.Width, a.Height) / 2 * round);
+        _b = _open ? Blob.From(b, 26 * s * round) : new Blob(_a.X, _a.Y, 0, 0, 0);
+        _glass.Animations = Animated;
+        _glass.Move(_a, _b, animate);
+        Place(_rest, At(rest));
+        var hit = _open ? Rect.Union(a, b) : a;
+        hit.Inflate(_open ? 14 : 6, _open ? 14 : 6);
+        Place(_hit, hit);
+        SetTone();
+        if (moved) _ = DressAsync();
+    }
+
+    private static void Place(FrameworkElement e, Rect r)
+    {
+        Canvas.SetLeft(e, r.X);
+        Canvas.SetTop(e, r.Y);
+        (e.Width, e.Height) = (r.Width, r.Height);
+    }
+
+    private void PlaceThumb(Rect tray, double y, double linesH)
+    {
+        var total = TotalLines;
+        _thumb.Visibility = _open && total > _lines ? Visibility.Visible : Visibility.Hidden;
+        if (total <= _lines) return;
+        var size = Math.Max(18, linesH * _lines / total);
+        Place(_thumb, new Rect(tray.Right - 13 * S, y + (linesH - size) * _first / Math.Max(1, total - _lines), 3, size));
+    }
+
+    private int TotalLines => (_tiles.Count + _columns - 1) / Math.Max(1, _columns);
+
+    private void SetTone()
+    {
+        if (_shot is null) return;
+        var look = _hub.Settings.Glass;
+        double w = SystemParameters.PrimaryScreenWidth, h = SystemParameters.PrimaryScreenHeight;
+        var behind = _shot.Behind(new Rect((Left + _a.X - _a.W) / w, (Top + _a.Y - _a.H) / h, 2 * _a.W / w, 2 * _a.H / h));
+        var tint = Images.Luminance(Desk.TintColor(look, _shot, behind > 0.6));
+        // Judged by what the glass ends up looking like, not by the wallpaper alone.
+        var light = behind * (1 - look.Tint / 100) + Math.Sqrt(tint) * look.Tint / 100 > 0.55;
+        if (light == _light) return;
+        _light = light;
+        Ui.Tone(Resources, light);
+        BuildRest();
+    }
+
+    private async Task DressAsync()
+    {
+        var stamp = ++_dress;
+        // Several changes in a row, such as a slider being dragged, are drawn once.
+        await Dispatcher.Yield(DispatcherPriority.Input);
+        if (stamp != _dress || _handle == 0) return;
+        if (_retake || _shot is null)
+        {
+            var shot = await Desk.ShootAsync(new Rect(Left, Top, Width, Height));
+            if (stamp != _dress) return;
+            (_shot, _retake, _takenAt) = (shot, false, DateTime.UtcNow);
+            _desk.TidySoon();
+        }
+        var look = _hub.Settings.Glass;
+        var image = _dressed == _shot && _dressedBlur == look.Blur ? null : await Task.Run(() => _shot.Blurred(look.Blur));
+        if (stamp != _dress) return;
+        if (image is not null) (_dressed, _dressedBlur) = (_shot, look.Blur);
+        SetTone();
+        _glass.Dress(image, Desk.LightAt(_shot, Left, Top), _shot.LightColor, Desk.TintColor(look, _shot, _light), look);
+    }
+
+    // ---- At rest ----
+
+    private void BuildRest()
+    {
+        var config = Config;
+        var (ink, soft) = ((Brush)Resources["GlassInk"], (Brush)Resources["GlassSoft"]);
+        var narrow = Upright || config.Shape == DockShape.Drop;
+        var panel = new StackPanel { Orientation = Upright ? Orientation.Vertical : Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        if (config.Shape != DockShape.Line)
+        {
+            foreach (var kind in config.Widgets)
+            {
+                if (Widgets.Make(kind, _hub, _desk.Pulse, ink, soft, S, narrow) is not { } widget) continue;
+                if (panel.Children.Count > 0)
+                    panel.Children.Add(new Border
+                    {
+                        Background = soft, Opacity = 0.28, Width = Upright ? 18 * S : 1, Height = Upright ? 1 : 18 * S,
+                        Margin = Upright ? new Thickness(0, 12 * S, 0, 12 * S) : new Thickness(16 * S, 0, 16 * S, 0), VerticalAlignment = VerticalAlignment.Center,
+                    });
+                panel.Children.Add(widget);
+                // A drop has room for one thing.
+                if (config.Shape == DockShape.Drop) break;
+            }
+            // A bar of its own says what it holds instead of the time.
+            if (panel.Children.Count == 0 && _id != "main" && Sections.FirstOrDefault() is { } section)
+            {
+                var name = Widgets.Label(section.Name, 16 * S, ink);
+                if (Upright) name.LayoutTransform = new RotateTransform(config.Edge == DockEdge.Left ? -90 : 90);
+                if (config.Shape == DockShape.Drop) (name.FontSize, name.MaxWidth, name.TextTrimming) = (13 * S, 76 * S, TextTrimming.CharacterEllipsis);
+                panel.Children.Add(name);
+            }
+        }
+        _rest.Child = panel;
+        panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+    }
+
+    private Size RestSize()
+    {
+        var s = S;
+        var content = (_rest.Child as FrameworkElement)?.DesiredSize ?? default;
+        var empty = content.Width < 1;
+        return Config.Shape switch
+        {
+            DockShape.Drop => new Size(92 * s, 92 * s),
+            DockShape.Line => Upright ? new Size(9 * s, 240 * s) : new Size(240 * s, 9 * s),
+            _ => Upright
+                ? new Size(Math.Max(72 * s, content.Width + 24 * s), empty ? 148 * s : Math.Max(120 * s, content.Height + 48 * s))
+                : new Size(empty ? 232 * s : Math.Max(150 * s, content.Width + 64 * s), Math.Max(62 * s, content.Height + 18 * s)),
+        };
+    }
+
+    private void OnPulse()
+    {
+        BuildRest();
+        if (!_open) Arrange(animate: true);
+        // An animated wallpaper drifts away from the still in the glass.
+        if (DateTime.UtcNow - _takenAt > TimeSpan.FromMinutes(10)) Retake();
+    }
+
+    // ---- Selector ----
+
+    private Size SelectorSize()
+    {
+        var s = S;
+        if (_selector.Children.Count == 0) return default;
+        _selector.Width = _selector.Height = double.NaN;
+        foreach (FrameworkElement child in _selector.Children) child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double w = _selector.Children.Cast<FrameworkElement>().Max(c => c.DesiredSize.Width), h = _selector.Children.Cast<FrameworkElement>().Max(c => c.DesiredSize.Height);
+        return Upright ? new Size(Math.Clamp(w, 200 * s, 240 * s), h + 92 * s) : new Size(Math.Clamp(w, 250 * s, SystemParameters.WorkArea.Width - 200), 54 * s);
+    }
+
+    private void BuildSelector()
+    {
+        double s = S, tall = 38 * s;
+        var tabs = new StackPanel { Orientation = Upright ? Orientation.Vertical : Orientation.Horizontal };
+        foreach (var section in Sections)
+        {
+            var tab = Ui.Press(section.Name, section.Name, () => ShowSection(section.Id));
+            (tab.Height, tab.FontSize, tab.Tag, tab.AllowDrop) = (tall, 15 * s, section.Id, true);
+            tab.Padding = new Thickness(15 * s, 0, 15 * s, 0);
+            tab.Margin = Upright ? new Thickness(0, 0, 0, 3 * s) : new Thickness(0, 0, 3 * s, 0);
+            tab.HorizontalContentAlignment = Upright ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+            Ui.SetRound(tab, new CornerRadius(tall / 2));
+            tab.MouseRightButtonUp += (_, e) => { e.Handled = true; Pop(Menus.Section(_desk, section), tab); };
+            tab.DragEnter += (_, _) => ShowSection(section.Id);
+            tabs.Children.Add(tab);
+        }
+        PaintTabs(tabs);
+
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = Upright ? new Thickness(0, 6 * s, 0, 0) : new Thickness(6 * s, 0, 0, 0) };
+        tools.Children.Add(Ui.IconPress(Ui.SearchIcon, "Buscar", BeginSearch, tall, 23 * s));
+        tools.Children.Add(Ui.IconPress(Ui.PlusIcon, "Nueva pestaña", NewSection, tall, 23 * s));
+        tools.Children.Add(Ui.IconPress(Ui.TuneIcon, "Personalizar", () => _desk.Personalize(_id), tall, 23 * s));
+        var browse = new StackPanel { Orientation = tabs.Orientation, Margin = new Thickness(8 * s), HorizontalAlignment = Upright ? HorizontalAlignment.Stretch : HorizontalAlignment.Center, VerticalAlignment = Upright ? VerticalAlignment.Top : VerticalAlignment.Center, Children = { tabs, tools } };
+        browse.Visibility = _searching ? Visibility.Hidden : Visibility.Visible;
+
+        (_box.Parent as Panel)?.Children.Remove(_box);
+        (_box.FontSize, _box.Height, _box.MinWidth) = (17 * s, tall, 120 * s);
+        var hint = Ui.Words("Buscar", 17 * s, "GlassSoft");
+        (hint.VerticalAlignment, hint.IsHitTestVisible, hint.Margin) = (VerticalAlignment.Center, false, new Thickness(3, 0, 0, 0));
+        hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+        _hint = hint;
+        var glyph = Ui.Icon(Ui.SearchIcon, 23 * s);
+        glyph.Paint(System.Windows.Documents.TextElement.ForegroundProperty, "GlassSoft");
+        glyph.Margin = new Thickness(12 * s, 0, 10 * s, 0);
+        var close = Ui.IconPress(Ui.CloseIcon, "Cerrar la búsqueda", () => EndSearch(close: false), tall, 20 * s);
+        DockPanel.SetDock(glyph, Dock.Left);
+        DockPanel.SetDock(close, Dock.Right);
+        var search = new DockPanel { Margin = new Thickness(8 * s), VerticalAlignment = Upright ? VerticalAlignment.Top : VerticalAlignment.Center, Children = { glyph, close, new Grid { Children = { hint, _box } } } };
+        search.Visibility = _searching ? Visibility.Visible : Visibility.Hidden;
+
+        _selector.Children.Clear();
+        _selector.Children.Add(browse);
+        _selector.Children.Add(search);
+    }
+
+    private void PaintTabs(StackPanel tabs)
+    {
+        foreach (var tab in tabs.Children.OfType<Button>())
+        {
+            var current = (string)tab.Tag == _section;
+            if (current) tab.Paint(BackgroundProperty, "GlassFill2").Paint(ForegroundProperty, "GlassInk");
+            else { tab.Background = Brushes.Transparent; tab.ClearValue(ForegroundProperty); }
+            AutomationProperties.SetItemStatus(tab, current ? "Seleccionada" : "");
+        }
+    }
+
+    private void ShowSection(string id)
+    {
+        if (_section == id && _open) return;
+        _section = id;
+        BuildSelector();
+        if (_open) Fill(animate: true);
+    }
+
+    private void NewSection() => Ask.Text(_desk, "Nueva pestaña", "¿Cómo se llama?", "", "Crear", name =>
+    {
+        HubSection? added = null;
+        _hub.EditLayout(s => added = Layout.AddSection(s, name, _id));
+        _section = added!.Id;
+        Apply();
+        SetOpen(true);
+        Say("Arrastra aquí archivos, programas o carpetas, o usa el botón +.");
+    });
+
+    // ---- Tray ----
+
+    private void Reload()
+    {
+        if (_open) Fill(animate: false);
+    }
+
+    private List<Tile> Gather()
+    {
+        if (_searching && _box.Text.Trim() is { Length: > 0 } text)
+        {
+            var visible = _hub.Settings.Sections.Where(s => s.Visible).ToList();
+            var ids = visible.Select(s => s.Id).ToHashSet();
+            var wanted = Library.Fold(text);
+            var games = visible.Any(s => s.Kind == SectionKind.Games) ? Library.Query(_hub.Games, new LibraryFilter(text), SortMode.Recent) : [];
+            return games.Select(Of).Concat(ItemLibrary.Search(_hub.Items.Where(i => ids.Contains(i.SectionId)), text).Select(Of))
+                .OrderBy(t => t.Item?.Missing == true)
+                .ThenBy(t => Library.Fold(t.Title).StartsWith(wanted, StringComparison.Ordinal) ? 0 : t.Title.Split(' ', '-', '(').Any(w => Library.Fold(w).StartsWith(wanted, StringComparison.Ordinal)) ? 1 : 2).ToList();
+        }
+        if (Current is not { } section) return [];
+        if (section.Kind == SectionKind.Games)
+            return [.. Library.Query(_hub.Games, new LibraryFilter(), _hub.Settings.Sort).OrderByDescending(g => g.Favorite).Select(Of), new Tile("Biblioteca", "Todos los juegos a pantalla grande", Glyph: Ui.GridIcon)];
+        return [.. ItemLibrary.InSection(_hub.Items, section).Select(Of), new Tile("Añadir", "También puedes arrastrarlo aquí", Glyph: Ui.PlusIcon)];
+    }
+
+    private static Tile Of(HubGame g) => new(g.Title, "", Game: g);
+    private static Tile Of(HubItem i) => new(i.Title, i.Missing ? "No se encuentra" : i.IsFolder ? "Carpeta" : i.Look == ItemLook.Page ? Text.Day(i.Modified) : "", Item: i);
+
+    /// <summary>Puts the things of the section, or of the search, in the tray.</summary>
+    private void Fill(bool animate)
+    {
+        var keep = _tiles.Count > 0 && !animate ? _first : 0;
+        _tiles = Gather();
+        var search = _searching && _box.Text.Trim().Length > 0;
+        var room = Room();
+        _cell = Cell(search, Current, _tiles, S, _hub.Settings.Columns * _hub.Settings.Rows);
+        var most = Math.Max(1, (int)((room.Width + _cell.GapX + 1) / (_cell.W + _cell.GapX)));
+        var lines = Math.Max(1, (int)Math.Round((room.Height + _cell.GapY) / (_cell.H + _cell.GapY)));
+        if (Upright)
+        {
+            _columns = most;
+            lines = Math.Max(1, (int)((room.Height + _cell.GapY + 1) / (_cell.H + _cell.GapY)));
+        }
+        // Few things make one short line; more fill the width.
+        else _columns = Math.Clamp(_tiles.Count, 1, most);
+        _lines = Math.Clamp(TotalLines, 1, lines);
+        _first = Math.Clamp(keep, 0, Math.Max(0, TotalLines - _lines));
+        foreach (var tile in _made.Values) _sheet.Children.Remove(tile);
+        _made.Clear();
+        _scroll.BeginAnimation(TranslateTransform.YProperty, null);
+        _scroll.Y = -_first * (_cell.H + _cell.GapY);
+        _selected = search && _tiles.Count > 0 ? 0 : -1;
+        Make(animate, 0);
+        Describe();
+        Arrange(animate: true);
+    }
+
+    /// <summary>Builds the tiles of the lines in view. Those out of view do not exist until they are reached.</summary>
+    private void Make(bool animate, int delay)
+    {
+        // One line more than what is seen, so that its pictures are ready when it arrives.
+        for (var i = _first * _columns; i < Math.Min(_tiles.Count, (_first + _lines + 1) * _columns); i++)
+        {
+            if (_made.ContainsKey(i)) continue;
+            var tile = MakeTile(i);
+            Canvas.SetLeft(tile, i % _columns * (_cell.W + _cell.GapX));
+            Canvas.SetTop(tile, i / _columns * (_cell.H + _cell.GapY));
+            _made[i] = tile;
+            _sheet.Children.Add(tile);
+            if (!animate || !Animated) continue;
+            var wait = delay + Math.Min(i - _first * _columns, 18) * 20;
+            tile.Opacity = 0;
+            Ui.Fade(tile, 1, 260, wait, true);
+            var rise = new TranslateTransform(0, 14 * S);
+            tile.RenderTransform = rise;
+            rise.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(420)) { BeginTime = TimeSpan.FromMilliseconds(wait), EasingFunction = Ui.Ease });
+        }
+    }
+
+    private Button MakeTile(int index)
+    {
+        var tile = _tiles[index];
+        double s = S;
+        var picture = new Grid { RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
+        FrameworkElement content = picture;
+        if (_cell.Named)
+        {
+            var name = Ui.Words(tile.Title, 12.5 * s, "GlassInk");
+            (name.TextAlignment, name.TextTrimming, name.Height, name.LineHeight, name.LineStackingStrategy) = (TextAlignment.Center, TextTrimming.CharacterEllipsis, 32 * s, 15.5 * s, LineStackingStrategy.BlockLineHeight);
+            name.Margin = new Thickness(0, 7 * s, 0, 0);
+            DockPanel.SetDock(name, Dock.Bottom);
+            content = new DockPanel { Children = { name, picture } };
+        }
+        var button = Ui.Press(content, tile.Title, () => Launch(tile), "TileButton");
+        (button.Width, button.Height) = (_cell.W, _cell.H);
+        var boxH = _cell.Named ? _cell.H - 39 * s : _cell.H;
+
+        if (tile.Glyph is { } glyph)
+        {
+            var plate = new Border { CornerRadius = new CornerRadius(12 * s), Child = Ui.Icon(glyph, 26 * s) }.Paint(Border.BackgroundProperty, "GlassFill");
+            plate.Paint(System.Windows.Documents.TextElement.ForegroundProperty, "GlassInk");
+            (plate.Width, plate.Height) = _cell.Named ? (boxH, boxH) : (_cell.W, _cell.H);
+            picture.Children.Add(plate);
+        }
+        else if (tile.Game is { } game) _ = DrawGameAsync(picture, game, _cell.Named ? new Size(boxH * 2 / 3, boxH) : new Size(_cell.W, _cell.H), s);
+        else if (tile.Item is { } item)
+        {
+            _ = DrawItemAsync(picture, item, new Size(_cell.W, boxH), s);
+            if (item.Look == ItemLook.Page && !_searching)
+            {
+                var copy = Ui.IconPress(Ui.CopyIcon, "Copiar " + item.Title, () => Copy(item), 32 * s, 18 * s);
+                (copy.Background, copy.Foreground, copy.ToolTip) = (Ui.Brush(Color.FromRgb(0x15, 0x17, 0x1C)), Brushes.White, "Copiar el archivo");
+                (copy.HorizontalAlignment, copy.VerticalAlignment, copy.Visibility) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, Visibility.Hidden);
+                copy.Margin = new Thickness(0, 0, -5 * s, -5 * s);
+                button.MouseEnter += (_, _) => copy.Visibility = Visibility.Visible;
+                button.MouseLeave += (_, _) => copy.Visibility = Visibility.Hidden;
+                picture.Children.Add(copy);
+                Panel.SetZIndex(copy, 1);
+            }
+        }
+
+        button.MouseEnter += (_, _) => Select(index);
+        button.GotKeyboardFocus += (_, _) => Select(index);
+        button.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            Pop(tile.Game is { } g ? Menus.Game(_desk, g) : tile.Item is { } i ? Menus.Item(_desk, i) : Current is { } section ? Menus.Section(_desk, section) : null, button);
+        };
+        Point? pressed = null;
+        button.PreviewMouseLeftButtonDown += (_, e) => pressed = e.GetPosition(this);
+        button.PreviewMouseMove += (_, e) =>
+        {
+            if (tile.Item is not { Missing: false } item || pressed is not { } from || e.LeftButton != MouseButtonState.Pressed) return;
+            var by = e.GetPosition(this) - from;
+            if (Math.Abs(by.X) + Math.Abs(by.Y) < 12) return;
+            pressed = null;
+            _dragging = true;
+            // Never "move": dropping a document somewhere must not take it away from its folder.
+            try { DragDrop.DoDragDrop(button, new DataObject(DataFormats.FileDrop, new[] { item.Path }), DragDropEffects.Copy | DragDropEffects.Link); }
+            finally { _dragging = false; button.ReleaseMouseCapture(); Follow(IsMouseOver, force: true); }
+        };
+        return button;
+    }
+
+    private static async Task DrawGameAsync(Grid place, HubGame game, Size size, double s)
+    {
+        var card = new Border { Width = size.Width, Height = size.Height, CornerRadius = new CornerRadius(9 * s) }.Paint(Border.BackgroundProperty, "GlassFill");
+        place.Children.Insert(0, card);
+        if (await Images.LoadAsync(game.Artwork.Cover, (int)(size.Width * 2)) is { } image)
+        {
+            var brush = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+            brush.Freeze();
+            card.Background = brush;
+            if (game.State is InstallState.NotInstalled or InstallState.Broken) card.Opacity = 0.55;
+            return;
+        }
+        // Without a cover, the game keeps its icon and its name on a card of its own colour.
+        var accent = await Images.AccentAsync(game.Artwork);
+        card.Background = Ui.Frozen(new LinearGradientBrush(Images.Mix(Color.FromRgb(0x18, 0x1B, 0x22), accent, 0.45), Color.FromRgb(0x18, 0x1B, 0x22), 90));
+        var name = new TextBlock
+        {
+            Text = game.Title, FontFamily = Widgets.Sans, FontSize = 10.5 * s, FontWeight = FontWeights.Medium, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 42 * s, Margin = new Thickness(5 * s, 0, 5 * s, 7 * s),
+        };
+        DockPanel.SetDock(name, Dock.Bottom);
+        var stack = new DockPanel { Children = { name } };
+        card.Child = stack;
+        if (await Images.LoadAsync(game.Artwork.IconSource, 128) is { } icon) stack.Children.Add(Picture(icon, size.Width * 0.52));
+    }
+
+    private static async Task DrawItemAsync(Grid place, HubItem item, Size size, double s)
+    {
+        var side = Math.Min(size.Width, size.Height);
+        var image = await Pictures.ForAsync(item, (int)(size.Height * 1.6));
+        if (image is null)
+        {
+            var plate = new Border { Width = side, Height = side, CornerRadius = new CornerRadius(12 * s), Child = Widgets.Label(item.Title[..1].ToUpperInvariant(), side * 0.4, Brushes.White) };
+            plate.Paint(Border.BackgroundProperty, "GlassFill2");
+            place.Children.Insert(0, plate);
+        }
+        else if (Pictures.IsSheet(item, image))
+        {
+            var scale = Math.Min(size.Width / image.PixelWidth, size.Height / image.PixelHeight);
+            var brush = new ImageBrush(image) { Stretch = Stretch.Fill };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+            brush.Freeze();
+            place.Children.Insert(0, new Border { Width = image.PixelWidth * scale, Height = image.PixelHeight * scale, CornerRadius = new CornerRadius(4 * s), Background = brush });
+        }
+        else place.Children.Insert(0, Picture(image, side));
+        if (item.Missing) place.Children[0].Opacity = 0.45;
+    }
+
+    private static Image Picture(ImageSource source, double side)
+    {
+        var image = new Image { Source = source, Width = side, Height = side, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        return image;
+    }
+
+    private void Select(int index)
+    {
+        if (_selected == index) return;
+        Grow(_selected, 1);
+        _selected = index;
+        Grow(index, _cell.Named ? 1.06 : 1.09);
+        _message.Stop();
+        Describe();
+    }
+
+    private void Grow(int index, double to)
+    {
+        if (!_made.TryGetValue(index, out var tile) || ((tile as Button)?.Content is DockPanel d ? d.Children[1] : (tile as Button)?.Content) is not Grid { RenderTransform: ScaleTransform scale }) return;
+        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
+        {
+            if (Animated) scale.BeginAnimation(p, new DoubleAnimation(to, TimeSpan.FromMilliseconds(200)) { EasingFunction = Ui.Ease });
+            else { scale.BeginAnimation(p, null); scale.SetValue(p, to); }
+        }
+    }
+
+    /// <summary>The line of text: what is under the pointer, or how to go on when there is nothing.</summary>
+    private void Describe()
+    {
+        if (!_open || _message.IsEnabled) return;
+        _caption.FontSize = 15 * S;
+        (_caption.TextAlignment, _caption.TextWrapping) = Upright ? (TextAlignment.Left, TextWrapping.Wrap) : (TextAlignment.Center, TextWrapping.NoWrap);
+        _caption.Inlines.Clear();
+        if (_selected >= 0 && _selected < _tiles.Count)
+        {
+            var tile = _tiles[_selected];
+            var detail = tile.Detail;
+            if (tile.Game is { } game)
+            {
+                game = _hub.Find(game.Id) ?? game;
+                var running = _hub.IsRunning(game.Id);
+                detail = Text.State(game, running) is { Length: > 0 } state ? state : game.Artwork.Cover is null ? "Clic derecho para elegir su carátula" : game.LastPlayed is null ? Text.Platform(game.Platform) : Text.Last(game.LastPlayed);
+            }
+            _caption.Inlines.Add(tile.Title);
+            if (detail.Length > 0) Soft((Upright ? "\n" : "   ") + detail);
+        }
+        else if (_searching && _box.Text.Trim() is { Length: > 0 } text) Soft(_tiles.Count == 0 ? $"Nada coincide con «{text}»" : "");
+        else if (_searching) Soft("Escribe para buscar en todas las pestañas");
+        else if (Current is { Kind: SectionKind.Items } && _tiles.Count == 1) Soft(_hub.ItemErrors.Count > 0 ? "Está vacía o no se encuentra su carpeta" : "Arrastra aquí lo que quieras tener a mano");
+
+        void Soft(string words) => _caption.Inlines.Add(new System.Windows.Documents.Run(words) { FontWeight = FontWeights.Normal, Foreground = (Brush)Resources["GlassSoft"] });
+    }
+
+    private void Say(string message)
+    {
+        if (!_open) return;
+        _message.Stop();
+        _caption.Inlines.Clear();
+        _caption.Inlines.Add(message);
+        _message.Start();
+    }
+
+    private void OnWheel(int delta)
+    {
+        if (!_open || TotalLines <= _lines) return;
+        if (Math.Sign(delta) != Math.Sign(_wheel)) _wheel = 0;
+        _wheel += delta;
+        var lines = _wheel / 120;
+        _wheel -= lines * 120;
+        if (lines != 0) ScrollTo(_first + lines);
+    }
+
+    private void ScrollTo(int line)
+    {
+        line = Math.Clamp(line, 0, Math.Max(0, TotalLines - _lines));
+        if (line == _first) return;
+        _first = line;
+        Make(animate: false, 0);
+        var to = -line * (_cell.H + _cell.GapY);
+        if (Animated) _scroll.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(260)) { EasingFunction = Ui.Ease });
+        else { _scroll.BeginAnimation(TranslateTransform.YProperty, null); _scroll.Y = to; }
+        PlaceThumb(_a.Bounds, Canvas.GetTop(_tray) + Math.Min(8, _cell.GapY), _tray.Height - 2 * Math.Min(8, _cell.GapY));
+    }
+
+    // ---- Doing things ----
+
+    private void Launch(Tile tile)
+    {
+        if (tile.Glyph == Ui.GridIcon) { CloseNow(); _desk.OpenLibrary(); return; }
+        if (tile.Glyph is not null) { if (Current is { } section) Pop(Menus.Add(_desk, section), _made.GetValueOrDefault(_tiles.IndexOf(tile)) ?? (UIElement)_tray); return; }
+        if (tile.Game is { } game)
+        {
+            game = _hub.Find(game.Id) ?? game;
+            if (game.State == InstallState.Broken) { CloseNow(); _desk.OpenLibrary(game.Id); return; }
+            _hub.Launch(game);
+            if (_hub.IsRunning(game.Id)) return;
+        }
+        else if (tile.Item is { } item) _ = OpenAsync(item);
+    }
+
+    private async Task OpenAsync(HubItem item)
+    {
+        Say($"Abriendo {item.Title}…");
+        // The shell can take its time with network paths and large programs.
+        if (await Task.Run(() => ItemLauncher.Open(item)) is { } error) { Say(error); return; }
+        await Task.Delay(700);
+        CloseNow();
+    }
+
+    private void CloseNow()
+    {
+        if (_searching) EndSearch(close: true); else SetOpen(false);
+    }
+
+    private void Copy(HubItem item)
+    {
+        try
+        {
+            Clipboard.SetFileDropList(new StringCollection { item.Path });
+            Say($"Copiado: {item.Title}. Pégalo donde lo necesites");
+        }
+        catch (COMException) { Say("Otro programa está usando el portapapeles. Inténtalo de nuevo"); }
+    }
+
+    private void BarMenu()
+    {
+        var menu = Ui.Menu();
+        menu.Item("Buscar", BeginSearch);
+        menu.Item("Nueva pestaña…", NewSection);
+        menu.Item("Abrir la biblioteca de juegos", () => _desk.OpenLibrary());
+        menu.Item("Volver a leer juegos y carpetas", () => { _ = _hub.RescanAsync(); _ = _hub.RescanItemsAsync(); });
+        menu.Line();
+        menu.Item("Personalizar…", () => _desk.Personalize(_id));
+        menu.Item("Cerrar Desktop Hub", Application.Current.Shutdown);
+        Pop(menu, _root);
+    }
+
+    private void Pop(ContextMenu? menu, UIElement at)
+    {
+        if (menu is null) return;
+        _held++;
+        menu.Closed += (_, _) => { _held--; Follow(IsMouseOver, force: true); };
+        menu.Pop(at);
+    }
+
+    // ---- Opening and closing ----
+
+    private bool InZone(Point p)
+    {
+        if (!_open) { var r = _a.Bounds; r.Inflate(8, 8); return r.Contains(p); }
+        Rect a = _a.Bounds, b = _b.Bounds;
+        a.Inflate(16, 16);
+        b.Inflate(16, 16);
+        return a.Contains(p) || b.Contains(p);
+    }
+
+    /// <summary>Waits a moment before reacting, so that crossing the bar on the way elsewhere does nothing.</summary>
+    private void Follow(bool inside, bool force = false)
+    {
+        if (inside == _wanted && !force) return;
+        _wanted = inside;
+        _hover.Stop();
+        if (inside == _open || inside && _hub.Settings.OpenOnClick) return;
+        _hover.Interval = TimeSpan.FromMilliseconds(inside ? 80 : 360);
+        _hover.Start();
+    }
+
+    private void SetOpen(bool open)
+    {
+        if (open == _open) return;
+        _open = open;
+        _after.Stop();
+        if (open)
+        {
+            Order();
+            foreach (var e in new UIElement[] { _tray, _caption, _selector }) e.Visibility = Visibility.Visible;
+            _first = 0;
+            _tiles = [];
+            _message.Stop();
+            Fill(animate: false);
+            foreach (var tile in _made.Values) _sheet.Children.Remove(tile);
+            _made.Clear();
+            Make(animate: true, 200);
+            if (DateTime.UtcNow - _takenAt > TimeSpan.FromSeconds(60)) Retake();
+            _ = _hub.RescanItemsAsync(TimeSpan.FromMinutes(1));
+        }
+        else
+        {
+            Arrange(animate: true);
+            _after.Start();
+        }
+        Ui.Fade(_rest, open ? 0 : 1, open ? 120 : 240, open ? 0 : 130, Animated);
+        Ui.Fade(_tray, open ? 1 : 0, open ? 200 : 110, open ? 60 : 0, Animated);
+        foreach (var e in new UIElement[] { _caption, _selector, _thumb }) Ui.Fade(e, open ? 1 : 0, open ? 240 : 110, open ? 190 : 0, Animated);
+    }
+
+    private void Settle()
+    {
+        _after.Stop();
+        if (_open) return;
+        foreach (var e in new UIElement[] { _tray, _thumb, _caption, _selector }) e.Visibility = Visibility.Hidden;
+        foreach (var tile in _made.Values) _sheet.Children.Remove(tile);
+        _made.Clear();
+        _tiles = [];
+        Order();
+        _desk.TidySoon();
+    }
+
+    /// <summary>At rest the bar lies under every window; open, or while Windows shows the desktop, it is on top.</summary>
+    public void Order()
+    {
+        _ordering = true;
+        Native.SetWindowPos(_handle, _open || _desk.ShowingDesktop ? Native.HWND_TOPMOST : Native.HWND_BOTTOM, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        _ordering = false;
+    }
+
+    // ---- Search ----
+
+    public void BeginSearch()
+    {
+        if (_searching) { EndSearch(close: true); return; }
+        _searching = true;
+        _box.Text = "";
+        BuildSelector();
+        SetOpen(true);
+        Fill(animate: false);
+        // The only moment in which the bar takes the keyboard.
+        var style = Native.GetWindowLongPtr(_handle, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_handle, Native.GWL_EXSTYLE, style & ~(nint)Native.WS_EX_NOACTIVATE);
+        Activate();
+        Native.SetForegroundWindow(_handle);
+        _box.Focus();
+    }
+
+    private void EndSearch(bool close)
+    {
+        if (!_searching) return;
+        _searching = false;
+        var style = Native.GetWindowLongPtr(_handle, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_handle, Native.GWL_EXSTYLE, style | (nint)Native.WS_EX_NOACTIVATE);
+        Keyboard.ClearFocus();
+        _box.Text = "";
+        BuildSelector();
+        if (close) { _wanted = false; SetOpen(false); }
+        else { Fill(animate: true); Follow(IsMouseOver, force: true); }
+    }
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        if (!_open) return;
+        var by = e.Key switch { Key.Left when _box.CaretIndex == 0 || _selected > 0 => -1, Key.Right when _box.CaretIndex == _box.Text.Length => 1, Key.Up => -_columns, Key.Down => _columns, _ => 0 };
+        if (e.Key == Key.Escape) { CloseNow(); e.Handled = true; }
+        else if (e.Key == Key.Enter && _box.IsKeyboardFocused) { if (_selected >= 0 && _selected < _tiles.Count) Launch(_tiles[_selected]); e.Handled = true; }
+        else if (by != 0 && _box.IsKeyboardFocused && _tiles.Count > 0)
+        {
+            var to = Math.Clamp(_selected + by, 0, _tiles.Count - 1);
+            var line = to / _columns;
+            if (line < _first) ScrollTo(line); else if (line >= _first + _lines) ScrollTo(line - _lines + 1);
+            Select(to);
+            e.Handled = true;
+        }
+    }
+
+    // ---- Dropping files ----
+
+    private void OnDrag(object sender, DragEventArgs e)
+    {
+        var ok = !_dragging && e.Data.GetDataPresent(DataFormats.FileDrop) && Current is not null;
+        e.Effects = ok ? DragDropEffects.Link : DragDropEffects.None;
+        e.Handled = true;
+        if (!ok) return;
+        _wanted = true;
+        _hover.Stop();
+        SetOpen(true);
+        if (Current is { } section && !_message.IsEnabled) Say($"Suelta para añadir a {section.Name}");
+    }
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (_dragging || Current is not { } section || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        Menus.Receive(_desk, section, files);
+    }
+
+    private nint OnMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        switch (message)
+        {
+            case Native.WM_MOUSEACTIVATE when !_searching:
+                handled = true;
+                return Native.MA_NOACTIVATE;
+            case Native.WM_MOUSEHWHEEL when IsMouseOver:
+                OnWheel((short)(wParam >> 16));
+                handled = true;
+                break;
+            case Native.WM_WINDOWPOSCHANGING when !_ordering:
+                // Nothing but this class may move the bar up in the stack.
+                var pos = Marshal.PtrToStructure<Native.WINDOWPOS>(lParam);
+                pos.flags |= Native.SWP_NOZORDER;
+                Marshal.StructureToPtr(pos, lParam, false);
+                break;
+        }
+        return 0;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _hub.GamesChanged -= Reload;
+        _hub.ItemsChanged -= Reload;
+        _hub.RunningChanged -= Describe;
+        _hub.Notified -= Say;
+        _desk.Pulse.Changed -= OnPulse;
+        foreach (var t in new[] { _hover, _after, _message }) t.Stop();
+        _handle = 0;
+        base.OnClosed(e);
+    }
+}

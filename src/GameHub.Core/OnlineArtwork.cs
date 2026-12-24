@@ -9,9 +9,12 @@ public sealed record FoundArtwork(string? Cover, string? Hero, string? Logo)
     public bool Any => Cover is not null || Hero is not null || Logo is not null;
 }
 
+/// <summary>A possible cover. Exact means that its title is the one that was searched for.</summary>
+public sealed record CoverChoice(string Title, string Source, string Url, string Preview, bool Exact);
+
 /// <summary>
-/// Downloads artwork only when the user asks for it. Epic games use the image list that the
-/// Epic launcher keeps on disk; the rest are looked up by title in the public Steam store.
+/// Finds artwork by title. Epic games use the image list that the Epic launcher keeps on disk; the rest are
+/// looked up in the public catalogues of Steam and the Microsoft Store. Only the title of the game is sent.
 /// </summary>
 public sealed class OnlineArtwork(string folder)
 {
@@ -30,20 +33,111 @@ public sealed class OnlineArtwork(string folder)
         if (game.Platform == GamePlatform.Epic && await FromEpicAsync(game, ct) is { Any: true } epic) return epic;
 
         var appId = game.Id.StartsWith("steam:", StringComparison.Ordinal) ? game.Id[6..] : await SearchSteamAsync(game.Title, ct);
-        if (appId is null) return new FoundArtwork(null, null, null);
+        if (appId is null)
+        {
+            return new FoundArtwork(await FromStoreAsync(game, ct), null, null);
+        }
 
         var root = $"https://shared.steamstatic.com/store_item_assets/steam/apps/{appId}/";
         return new FoundArtwork(
-            await SaveAsync(root + "library_600x900.jpg", game.Id, "cover", ct),
+            await SaveAsync(root + "library_600x900_2x.jpg", game.Id, "cover", ct) ?? await SaveAsync(root + "library_600x900.jpg", game.Id, "cover", ct)
+                ?? await FromStoreAsync(game, ct),
             await SaveAsync(root + "library_hero.jpg", game.Id, "hero", ct),
             await SaveAsync(root + "logo.png", game.Id, "logo", ct));
     }
 
+    private async Task<string?> FromStoreAsync(HubGame game, CancellationToken ct) =>
+        (await FromMicrosoftAsync(game.Title, ct)).FirstOrDefault(c => c.Exact) is { } exact ? await SaveCoverAsync(exact, game.Id, ct) : null;
+
+    /// <summary>Covers to choose from, the most likely first. A catalogue that does not answer is left out.</summary>
+    public async Task<List<CoverChoice>> ChoicesAsync(string title, CancellationToken ct = default)
+    {
+        static async Task<List<CoverChoice>> Try(Task<List<CoverChoice>> search)
+        {
+            try { return await search; }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException) { return []; }
+        }
+        var found = await Task.WhenAll(Try(FromSteamAsync(title, ct)), Try(FromMicrosoftAsync(title, ct)));
+        return found.SelectMany(c => c).OrderByDescending(c => c.Exact).ThenByDescending(c => Closeness(c.Title, title)).Take(12).ToList();
+    }
+
+    public Task<string?> SaveCoverAsync(CoverChoice choice, string gameId, CancellationToken ct = default) =>
+        SaveAsync(choice.Url, gameId, "cover", ct);
+
+    /// <summary>Stores add words such as "PC" or "Launcher" to the same game.</summary>
+    public static bool SameGame(string found, string wanted)
+    {
+        static string Core(string title) => Library.Fold(string.Join(' ', title.Replace('®', ' ').Replace('™', ' ').Split([' ', '(', ')', ':'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.ToLowerInvariant() is not ("pc" or "launcher" or "windows" or "for"))));
+        return Core(found) is { Length: > 0 } a && a == Core(wanted);
+    }
+
+    private static double Closeness(string found, string wanted)
+    {
+        var a = found.Split(' ').Select(Library.Fold).Where(w => w.Length > 0).ToHashSet();
+        var b = wanted.Split(' ').Select(Library.Fold).Where(w => w.Length > 0).ToHashSet();
+        return a.Count == 0 || b.Count == 0 ? 0 : (double)a.Intersect(b).Count() / a.Union(b).Count();
+    }
+
+    private static async Task<List<CoverChoice>> FromSteamAsync(string title, CancellationToken ct)
+    {
+        var json = await Http.GetFromJsonAsync<JsonElement>(SteamSearch(title), ct);
+        if (!json.TryGetProperty("items", out var items)) return [];
+        var checks = items.EnumerateArray().Take(8).Select(async item =>
+        {
+            var name = item.GetProperty("name").GetString() ?? "";
+            var root = $"https://shared.steamstatic.com/store_item_assets/steam/apps/{item.GetProperty("id").GetInt32()}/";
+            // Demos, soundtracks and new games may not have a vertical cover at that address.
+            foreach (var file in new[] { "library_600x900_2x.jpg", "library_600x900.jpg" })
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Head, root + file);
+                using var response = await Http.SendAsync(request, ct);
+                if (response.IsSuccessStatusCode) return new CoverChoice(name, "Steam", root + file, root + "library_600x900.jpg", SameGame(name, title));
+            }
+            return null;
+        });
+        return (await Task.WhenAll(checks)).OfType<CoverChoice>().ToList();
+    }
+
+    private static async Task<List<CoverChoice>> FromMicrosoftAsync(string title, CancellationToken ct)
+    {
+        var url = "https://storeedgefd.dsx.mp.microsoft.com/v9.0/pages/searchResults?market=US&locale=en-US&deviceFamily=Windows.Desktop&mediaType=games&appVersion=22203.1401.0.0&query=" + Uri.EscapeDataString(Clean(title));
+        return MicrosoftCovers(await Http.GetFromJsonAsync<JsonElement>(url, ct), title);
+    }
+
+    public static List<CoverChoice> MicrosoftCovers(JsonElement root, string wanted)
+    {
+        var result = new List<CoverChoice>();
+        void Walk(JsonElement e)
+        {
+            if (e.ValueKind == JsonValueKind.Array) { foreach (var child in e.EnumerateArray()) Walk(child); return; }
+            if (e.ValueKind != JsonValueKind.Object) return;
+            if (e.TryGetProperty("Title", out var t) && t.ValueKind == JsonValueKind.String && e.TryGetProperty("Images", out var images) && images.ValueKind == JsonValueKind.Array)
+            {
+                var poster = images.EnumerateArray().FirstOrDefault(i => i.TryGetProperty("ImageType", out var type) && type.ValueKind == JsonValueKind.String
+                    && string.Equals(type.GetString(), "Poster", StringComparison.OrdinalIgnoreCase));
+                if (poster.ValueKind == JsonValueKind.Object && poster.TryGetProperty("Url", out var u) && u.GetString() is { } address)
+                {
+                    if (address.StartsWith("//", StringComparison.Ordinal)) address = "https:" + address;
+                    address = address.Split('?')[0];
+                    if (result.All(r => !r.Url.StartsWith(address, StringComparison.Ordinal)))
+                        result.Add(new CoverChoice(t.GetString()!, "Microsoft Store", address + "?w=720&h=1080&q=90", address + "?w=240&h=360&q=80", SameGame(t.GetString()!, wanted)));
+                }
+            }
+            foreach (var p in e.EnumerateObject()) Walk(p.Value);
+        }
+        Walk(root);
+        return result.Take(10).ToList();
+    }
+
+    private static string Clean(string title) => string.Join(' ', string.Concat(title.Select(c => char.IsLetterOrDigit(c) || c == '\'' ? c : ' ')).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    private static string SteamSearch(string title) => $"https://store.steampowered.com/api/storesearch/?term={Uri.EscapeDataString(Clean(title))}&l=english&cc=us";
+
     private static async Task<string?> SearchSteamAsync(string title, CancellationToken ct)
     {
         // The store finds nothing when the text carries symbols such as "™" or a loose hyphen.
-        var term = string.Join(' ', string.Concat(title.Select(c => char.IsLetterOrDigit(c) || c == '\'' ? c : ' ')).Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        var url = $"https://store.steampowered.com/api/storesearch/?term={Uri.EscapeDataString(term)}&l=english&cc=us";
+        var url = SteamSearch(title);
         var json = await Http.GetFromJsonAsync<JsonElement>(url, ct);
         if (!json.TryGetProperty("items", out var items)) return null;
         // Only an exact title counts: a near match would put another game's cover on this one.

@@ -21,12 +21,18 @@ public sealed class Hub
     private IReadOnlyList<DetectedGame> _detected = [];
     private string? _lastLaunched;
     private int _ticksSinceSave;
-    private bool _checking;
+    private bool _checking, _lookingForCovers;
+    private readonly DispatcherTimer _saveSoon = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private IReadOnlyList<HubItem> _scanned = [];
+    private DateTime _itemsAt;
+    private int _itemScan;
 
     public Hub(HubStore store)
     {
         _store = store;
         Data = store.Load();
+        Layout.Ensure(Settings);
+        _saveSoon.Tick += (_, _) => Save();
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Interval };
         _timer.Tick += async (_, _) => await CheckRunningAsync();
         _timer.Start();
@@ -36,10 +42,14 @@ public sealed class Hub
     public HubSettings Settings => Data.Settings;
     public IReadOnlyList<HubGame> Games { get; private set; } = [];
     public IReadOnlyList<string> ScanErrors { get; private set; } = [];
+    public IReadOnlyList<HubItem> Items { get; private set; } = [];
+    public IReadOnlyList<string> ItemErrors { get; private set; } = [];
+    public HubSection? Section(string id) => Settings.Sections.FirstOrDefault(s => s.Id == id);
     public string DataFolder => _store.Folder;
 
     /// <summary>The list of games or their details changed.</summary>
     public event Action? GamesChanged;
+    public event Action? ItemsChanged;
     public event Action? RunningChanged;
     public event Action? SettingsChanged;
     public event Action? Launched;
@@ -62,6 +72,51 @@ public sealed class Hub
         ScanErrors = result.Errors;
         Rebuild();
         await CheckRunningAsync();
+        _ = CompleteCoversAsync();
+    }
+
+    /// <summary>Reads the folders of the sections again. Skipped when they were read less than <paramref name="ifOlder"/> ago.</summary>
+    public async Task RescanItemsAsync(TimeSpan ifOlder = default)
+    {
+        if (DateTime.UtcNow - _itemsAt < ifOlder) return;
+        _itemsAt = DateTime.UtcNow;
+        var scan = ++_itemScan;
+        // A copy, because the sections can be edited meanwhile.
+        var sections = Settings.Sections.Select(s => new HubSection { Id = s.Id, Name = s.Name, Kind = s.Kind, Folders = [.. s.Folders], ShowFolders = s.ShowFolders, Items = [.. s.Items] }).ToList();
+        var found = await Task.Run(() => SectionScanner.Scan(sections));
+        if (scan != _itemScan) return;
+        ItemErrors = found.Errors;
+        if (found.Items.SequenceEqual(_scanned)) return;
+        _scanned = found.Items;
+        RebuildItems();
+    }
+
+    private void RebuildItems()
+    {
+        Items = ItemLibrary.Merge(_scanned, Data);
+        ItemsChanged?.Invoke();
+    }
+
+    public void EditItem(string id, Action<ItemOverride> change)
+    {
+        change(Data.ItemFor(id));
+        Save();
+        RebuildItems();
+    }
+
+    /// <summary>Changes the sections or what is in them, and reads their folders again.</summary>
+    public void EditLayout(Action<HubSettings> change)
+    {
+        ChangeSettings(change);
+        RebuildItems();
+        _ = RescanItemsAsync();
+    }
+
+    public int AddPaths(string sectionId, IEnumerable<string> paths)
+    {
+        var added = 0;
+        EditLayout(s => added = Layout.AddPaths(s, Data, sectionId, paths));
+        return added;
     }
 
     public void Rebuild()
@@ -72,6 +127,7 @@ public sealed class Hub
 
     public void Save()
     {
+        _saveSoon.Stop();
         try { _store.Save(Data); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -89,7 +145,9 @@ public sealed class Hub
     public void ChangeSettings(Action<HubSettings> change)
     {
         change(Settings);
-        Save();
+        // A slider changes many times per second; the file is written once it rests.
+        _saveSoon.Stop();
+        _saveSoon.Start();
         SettingsChanged?.Invoke();
     }
 
@@ -140,6 +198,40 @@ public sealed class Hub
             o.Logo = found.Logo ?? o.Logo;
         });
         return true;
+    }
+
+    public Task<List<CoverChoice>> CoverChoicesAsync(string title, CancellationToken ct) =>
+        new OnlineArtwork(_store.ArtworkFolder).ChoicesAsync(title, ct);
+
+    public async Task<bool> UseCoverAsync(HubGame game, CoverChoice choice)
+    {
+        if (await new OnlineArtwork(_store.ArtworkFolder).SaveCoverAsync(choice, game.Id) is not { } file) return false;
+        Images.Forget(file);
+        Edit(game.Id, o => o.Cover = file);
+        return true;
+    }
+
+    /// <summary>Looks once for the cover of each game that has none. Only an exact title is used without asking.</summary>
+    public async Task CompleteCoversAsync()
+    {
+        if (_lookingForCovers || !Settings.AutoCovers) return;
+        _lookingForCovers = true;
+        try
+        {
+            foreach (var game in Games.Where(NeedsCover).ToList())
+            {
+                await FindArtworkAsync(game);
+                Data.CoverSearched.Add(game.Id);
+                Save();
+            }
+        }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or IOException or System.Text.Json.JsonException)
+        {
+            // No connection: the next scan tries again.
+        }
+        finally { _lookingForCovers = false; }
+
+        bool NeedsCover(HubGame g) => !g.IsUtility && !g.Hidden && g.Artwork.Cover is null && !Data.CoverSearched.Contains(g.Id);
     }
 
     private async Task CheckRunningAsync()

@@ -1,0 +1,257 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using GameHub.Core;
+
+namespace GameHub.App;
+
+/// <summary>A still of the part of the wallpaper behind a window, plus what the whole picture looks like.</summary>
+public sealed class WallShot
+{
+    private readonly byte[] _crop;
+    private readonly int _width, _height;
+    private readonly byte[] _small; // 64 x 36 BGR, the whole screen
+
+    internal WallShot(byte[] crop, int width, int height, byte[] small, bool live)
+    {
+        (_crop, _width, _height, _small, Live) = (crop, width, height, small, live);
+        Read();
+    }
+
+    /// <summary>False when the picture came from a plain file or colour because no animated wallpaper was running.</summary>
+    public bool Live { get; }
+    /// <summary>Centre of the brightest part, as a fraction of the screen.</summary>
+    public Point Light { get; private set; }
+    public Color LightColor { get; private set; }
+    public Color Tone { get; private set; }
+
+    private double Bright(int i) => (0.0722 * _small[i] + 0.7152 * _small[i + 1] + 0.2126 * _small[i + 2]) / 255;
+
+    private void Read()
+    {
+        double max = 0, weight = 0, x = 0, y = 0, toneWeight = 0;
+        double[] light = new double[3], tone = new double[3];
+        for (var i = 0; i < _small.Length; i += 3) max = Math.Max(max, Bright(i));
+        for (var i = 0; i < _small.Length; i += 3)
+        {
+            var n = i / 3;
+            var v = Bright(i);
+            if (v >= max * 0.7)
+            {
+                weight += v; x += v * (n % 64); y += v * (n / 64);
+                for (var k = 0; k < 3; k++) light[k] += _small[i + k] * v;
+            }
+            var vivid = Math.Max(_small[i], Math.Max(_small[i + 1], _small[i + 2])) - Math.Min(_small[i], Math.Min(_small[i + 1], _small[i + 2])) + 4.0;
+            toneWeight += vivid;
+            for (var k = 0; k < 3; k++) tone[k] += _small[i + k] * vivid;
+        }
+        Light = weight > 0 ? new Point(x / weight / 64, y / weight / 36) : new Point(0.5, 0);
+        var top = Math.Max(1e-6, light.Max());
+        // Half way to white: a hint of the colour of the light, never a coloured outline.
+        byte L(int k) => (byte)(255 * (0.45 * light[k] / top + 0.55));
+        LightColor = Color.FromRgb(L(2), L(1), L(0));
+        Tone = Color.FromRgb((byte)(tone[2] / toneWeight), (byte)(tone[1] / toneWeight), (byte)(tone[0] / toneWeight));
+    }
+
+    /// <summary>Average brightness, 0 to 1, of an area given as fractions of the screen.</summary>
+    public double Behind(Rect area)
+    {
+        double sum = 0;
+        var count = 0;
+        for (var y = Math.Clamp((int)(area.Top * 36), 0, 35); y <= Math.Clamp((int)(area.Bottom * 36), 0, 35); y++)
+            for (var x = Math.Clamp((int)(area.Left * 64), 0, 63); x <= Math.Clamp((int)(area.Right * 64), 0, 63); x++, count++)
+                sum += Bright((y * 64 + x) * 3);
+        return count == 0 ? 0 : sum / count;
+    }
+
+    public BitmapSource Small()
+    {
+        var image = BitmapSource.Create(64, 36, 96, 96, PixelFormats.Bgr24, null, _small, 64 * 3);
+        image.Freeze();
+        return image;
+    }
+
+    /// <summary>The crop behind the window, blurred. A strong blur works on a smaller copy: nobody can tell.</summary>
+    public BitmapSource Blurred(double radius)
+    {
+        var shrink = radius >= 12 ? 4 : radius >= 5 ? 2 : 1;
+        int w = Math.Max(1, _width / shrink), h = Math.Max(1, _height / shrink);
+        var data = shrink == 1 ? (byte[])_crop.Clone() : Shrink(_crop, _width, w, h, shrink);
+        var r = (int)Math.Round(radius / shrink * 0.6);
+        if (r > 0)
+        {
+            var other = new byte[data.Length];
+            for (var pass = 0; pass < 3; pass++)
+            {
+                Box(data, other, w, h, r, 4, w * 4);
+                Box(other, data, h, w, r, w * 4, 4);
+            }
+        }
+        var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, data, w * 4);
+        image.Freeze();
+        return image;
+    }
+
+    private static byte[] Shrink(byte[] source, int width, int w, int h, int by)
+    {
+        var result = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                for (var k = 0; k < 3; k++)
+                {
+                    var sum = 0;
+                    for (var j = 0; j < by; j++)
+                        for (var i = 0; i < by; i++) sum += source[((y * by + j) * width + x * by + i) * 4 + k];
+                    result[(y * w + x) * 4 + k] = (byte)(sum / (by * by));
+                }
+        return result;
+    }
+
+    private static void Box(byte[] from, byte[] to, int length, int lines, int r, int step, int lineStep) =>
+        Parallel.For(0, lines, line =>
+        {
+            var start = line * lineStep;
+            for (var k = 0; k < 3; k++)
+            {
+                var sum = 0;
+                for (var i = -r; i <= r; i++) sum += from[start + Math.Clamp(i, 0, length - 1) * step + k];
+                for (var i = 0; i < length; i++)
+                {
+                    to[start + i * step + k] = (byte)(sum / (2 * r + 1));
+                    sum += from[start + Math.Min(i + r + 1, length - 1) * step + k] - from[start + Math.Max(i - r, 0) * step + k];
+                }
+            }
+        });
+}
+
+/// <summary>Takes stills of the wallpaper, whether Wallpaper Engine draws it or Windows does. Never of the windows above it.</summary>
+public static class Wallpaper
+{
+    /// <summary>Area in physical pixels of the main screen; it may reach outside of it. Safe on any thread.</summary>
+    public static WallShot Take(Int32Rect area)
+    {
+        int width = Math.Max(1, GetSystemMetrics(0)), height = Math.Max(1, GetSystemMetrics(1));
+        var live = FindEngine(width, height);
+        var pixels = live != 0 ? Print(live, width, height) : null;
+        var fromEngine = pixels is not null;
+        pixels ??= FromFile(width, height) ?? Plain(width, height);
+
+        int w = Math.Max(1, area.Width), h = Math.Max(1, area.Height);
+        var crop = new byte[w * h * 4];
+        for (var y = 0; y < h; y++)
+        {
+            var row = Mirror(area.Y + y, height) * width;
+            for (var x = 0; x < w; x++)
+            {
+                var from = (row + Mirror(area.X + x, width)) * 4;
+                var to = (y * w + x) * 4;
+                crop[to] = pixels[from]; crop[to + 1] = pixels[from + 1]; crop[to + 2] = pixels[from + 2];
+            }
+        }
+
+        var small = new byte[64 * 36 * 3];
+        for (var y = 0; y < 36; y++)
+            for (var x = 0; x < 64; x++)
+                for (var k = 0; k < 3; k++)
+                {
+                    int sum = 0, count = 0;
+                    for (var j = y * height / 36; j < (y + 1) * height / 36; j += 4)
+                        for (var i = x * width / 64; i < (x + 1) * width / 64; i += 4, count++) sum += pixels[(j * width + i) * 4 + k];
+                    small[(y * 64 + x) * 3 + k] = (byte)(sum / Math.Max(1, count));
+                }
+        return new WallShot(crop, w, h, small, fromEngine);
+    }
+
+    private static int Mirror(int v, int size)
+    {
+        if (v < 0) v = -v - 1;
+        if (v >= size) v = 2 * size - 1 - v;
+        return Math.Clamp(v, 0, size - 1);
+    }
+
+    private static nint FindEngine(int width, int height)
+    {
+        nint found = 0;
+        EnumWindows((top, _) =>
+        {
+            for (nint child = 0; (child = Native.FindWindowEx(top, child, "WPEDesktopDX11Window", null)) != 0;)
+                if (GetWindowRect(child, out var r) && r.Left <= 0 && r.Top <= 0 && r.Right >= width && r.Bottom >= height) found = child;
+            return found == 0;
+        }, 0);
+        return found;
+    }
+
+    private static byte[]? Print(nint window, int width, int height)
+    {
+        var screen = GetDC(0);
+        var dc = CreateCompatibleDC(screen);
+        var info = new BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, Bits = 32 };
+        var bitmap = CreateDIBSection(dc, ref info, 0, out var bits, 0, 0);
+        var old = SelectObject(dc, bitmap);
+        try
+        {
+            if (bitmap == 0 || !PrintWindow(window, dc, 2)) return null;
+            GdiFlush();
+            var pixels = new byte[width * height * 4];
+            Marshal.Copy(bits, pixels, 0, pixels.Length);
+            // A wallpaper that has not drawn yet gives an empty picture.
+            for (var i = 0; i < pixels.Length; i += 4 * 97) if ((pixels[i] | pixels[i + 1] | pixels[i + 2]) != 0) return pixels;
+            return null;
+        }
+        finally
+        {
+            SelectObject(dc, old);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            ReleaseDC(0, screen);
+        }
+    }
+
+    private static byte[]? FromFile(int width, int height)
+    {
+        var path = new System.Text.StringBuilder(1024);
+        if (!SystemParametersInfo(0x73, path.Capacity, path, 0) || path.Length == 0) return null;
+        try
+        {
+            using var file = System.IO.File.OpenRead(path.ToString());
+            var image = BitmapFrame.Create(file, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+            var scale = Math.Max((double)width / image.PixelWidth, (double)height / image.PixelHeight);
+            var scaled = new FormatConvertedBitmap(new TransformedBitmap(image, new ScaleTransform(scale, scale)), PixelFormats.Bgr32, null, 0);
+            int w = Math.Min(width, scaled.PixelWidth), h = Math.Min(height, scaled.PixelHeight);
+            var pixels = new byte[width * height * 4];
+            scaled.CopyPixels(new Int32Rect((scaled.PixelWidth - w) / 2, (scaled.PixelHeight - h) / 2, w, h), pixels, width * 4, 0);
+            return pixels;
+        }
+        catch (Exception e) when (e is System.IO.IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or System.IO.FileFormatException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    private static byte[] Plain(int width, int height)
+    {
+        var color = GetSysColor(1);
+        var pixels = new byte[width * height * 4];
+        for (var i = 0; i < pixels.Length; i += 4) (pixels[i], pixels[i + 1], pixels[i + 2]) = ((byte)(color >> 16), (byte)(color >> 8), (byte)color);
+        return pixels;
+    }
+
+    private struct BitmapInfo { public int Size, Width, Height; public short Planes, Bits; public int Compression, ImageSize, X, Y, Used, Important, Colors; }
+    private struct Box { public int Left, Top, Right, Bottom; }
+    private delegate bool EnumProc(nint window, nint data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, nint data);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Box box);
+    [DllImport("user32.dll")] private static extern bool PrintWindow(nint window, nint dc, uint flags);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] private static extern int GetSysColor(int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SystemParametersInfo(int action, int size, System.Text.StringBuilder text, int flags);
+    [DllImport("user32.dll")] private static extern nint GetDC(nint window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint dc);
+    [DllImport("gdi32.dll")] private static extern nint CreateDIBSection(nint dc, ref BitmapInfo info, uint usage, out nint bits, nint section, uint offset);
+    [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint item);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint item);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
+    [DllImport("gdi32.dll")] private static extern bool GdiFlush();
+}

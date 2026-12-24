@@ -3,20 +3,25 @@ using System.Diagnostics;
 
 namespace GameHub.Core;
 
-public static class ShelfLauncher
+public static class ItemLauncher
 {
     private const string NotFound = "No se encuentra el archivo. Puede que se haya movido o borrado.";
 
     /// <summary>Opens the item with its default program. Returns null on success, or a message for the user.</summary>
-    public static string? Open(ShelfItem item)
+    public static string? Open(HubItem item)
     {
-        var allowed = item.Section == ShelfSection.Documents
-            ? ShelfScanner.IsDocument(item.Path)
-            : ShelfScanner.IsWorkFile(item.Path);
-        if (!allowed) return "Este tipo de archivo no se puede abrir desde aquí.";
-        if (!File.Exists(item.Path)) return NotFound;
-        // Opening a dead shortcut would make Windows show its own search dialog.
-        if (item.Missing) return "El programa al que apunta este acceso directo ya no existe.";
+        // A full path only: the shell would also take web addresses or search PATH.
+        if (SectionScanner.Normalize(item.Path) is null) return NotFound;
+
+        if (!Directory.Exists(item.Path))
+        {
+            if (!File.Exists(item.Path)) return NotFound;
+            if (!item.AddedByHand && !SectionScanner.IsListed(item.Path))
+                return "Este tipo de archivo no se puede abrir desde aquí.";
+            // Opening a dead shortcut would make Windows show its own search dialog.
+            if (item.Missing && Path.GetExtension(item.Path).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
+                return "El programa al que apunta este acceso directo ya no existe.";
+        }
 
         return Start(new ProcessStartInfo(item.Path)
         {
@@ -25,10 +30,10 @@ public static class ShelfLauncher
         });
     }
 
-    /// <summary>Shows the file selected in Explorer. Returns null on success, or a message for the user.</summary>
-    public static string? Reveal(ShelfItem item)
+    /// <summary>Shows the item selected in Explorer. Returns null on success, or a message for the user.</summary>
+    public static string? Reveal(HubItem item)
     {
-        if (!File.Exists(item.Path)) return NotFound;
+        if (!File.Exists(item.Path) && !Directory.Exists(item.Path)) return NotFound;
         var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         return Start(new ProcessStartInfo(explorer, RevealArguments(item.Path)));
     }

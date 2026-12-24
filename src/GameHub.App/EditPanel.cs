@@ -132,7 +132,7 @@ public sealed class EditPanel : SidePanel
             find.Margin = new Thickness(0, 14, 0, 0);
             find.Click += async (_, _) => await FindAsync(find);
             Children.Add(find);
-            Label("Solo se envía el nombre del juego a la tienda de Steam. En los de Epic se usan las direcciones que guarda su launcher.");
+            Label("Solo se envía el nombre del juego a las tiendas de Steam y Microsoft. En los de Epic se usan las direcciones que guarda su launcher.");
             _utility = Check("Es una utilidad, no un juego", game.IsUtility);
             _hidden = Check("Ocultar de la biblioteca", game.Hidden);
         }

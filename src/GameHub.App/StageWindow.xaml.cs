@@ -213,7 +213,7 @@ public partial class StageWindow : Window
         // A cover stretched across the stage only works as a soft wash of color.
         var width = game.Artwork.Hero is null ? 24 : (int)Math.Max(1920, ActualWidth * 0.75);
         var logoTask = Images.LogoAsync(game.Artwork.Logo);
-        var accentTask = StripWindow.AccentFor(_hub, game);
+        var accentTask = Accents.For(_hub, game);
         var heroTask = Images.LoadAsync(hero, width);
         await Task.WhenAll(logoTask, accentTask, heroTask);
         // Moving fast through the row leaves older requests behind.
@@ -223,7 +223,7 @@ public partial class StageWindow : Window
         Logo.Visibility = logoTask.Result is null ? Visibility.Collapsed : Visibility.Visible;
         GameTitle.Text = game.Title;
         GameTitle.Visibility = logoTask.Result is null ? Visibility.Visible : Visibility.Collapsed;
-        StripWindow.Paint(Resources, accentTask.Result);
+        Accents.Paint(Resources, accentTask.Result);
         ShowHero(hero ?? game.Id, heroTask.Result, accentTask.Result);
     }
 

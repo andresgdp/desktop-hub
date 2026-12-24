@@ -12,31 +12,24 @@ public sealed class HubSettings
     public string? GamesFolder { get; set; }
     public string? SteamAccount { get; set; }
     public StripEdge StripEdge { get; set; } = StripEdge.Bottom;
-    public double StripHeight { get; set; } = 184;
-    public bool StripVisible { get; set; } = true;
     public StageSize StageSize { get; set; } = StageSize.Panel;
     public SortMode Sort { get; set; } = SortMode.Recent;
     public bool Animations { get; set; } = true;
     /// <summary>"#RRGGBB", or null to take the accent from each game's artwork.</summary>
     public string? FixedAccent { get; set; }
-    /// <summary>Folder of shortcuts shown in "Trabajo".</summary>
-    public string? WorkFolder { get; set; }
-    /// <summary>Folders shown in "Documentos"; their order is the group order.</summary>
-    public List<DocumentFolder> DocumentFolders { get; set; } = [];
-}
-
-public sealed class DocumentFolder
-{
-    public required string Name { get; set; }
-    public required string Path { get; set; }
-}
-
-/// <summary>User corrections layered over a shelf item.</summary>
-public sealed class ShelfOverride
-{
-    public string? Title { get; set; }
-    public bool Pinned { get; set; }
-    public bool Hidden { get; set; }
+    public List<DockConfig> Docks { get; set; } = [];
+    public List<HubSection> Sections { get; set; } = [];
+    public GlassConfig Glass { get; set; } = new();
+    public ClockConfig Clock { get; set; } = new();
+    public WeatherConfig Weather { get; set; } = new();
+    public bool OpenOnClick { get; set; }
+    /// <summary>Size of the open tray: tiles along the edge and lines of them.</summary>
+    public int Columns { get; set; } = 9;
+    public int Rows { get; set; } = 2;
+    /// <summary>Look for a cover on the internet when a game has none.</summary>
+    public bool AutoCovers { get; set; } = true;
+    /// <summary>Set once the default sections exist, so removing one is remembered.</summary>
+    public bool SettledLayout { get; set; }
 }
 
 /// <summary>User corrections layered over a detected game. Null means "keep what was detected".</summary>
@@ -74,7 +67,9 @@ public sealed class HubData
     public Dictionary<string, GameOverride> Overrides { get; set; } = [];
     public List<ManualGame> ManualGames { get; set; } = [];
     public Dictionary<string, TrackedTime> Tracked { get; set; } = [];
-    public Dictionary<string, ShelfOverride> Shelf { get; set; } = [];
+    public Dictionary<string, ItemOverride> Items { get; set; } = [];
+    /// <summary>Games whose cover was already looked for, so that nothing is asked twice.</summary>
+    public HashSet<string> CoverSearched { get; set; } = [];
 
     public GameOverride OverrideFor(string id)
     {
@@ -82,9 +77,9 @@ public sealed class HubData
         return value;
     }
 
-    public ShelfOverride ShelfOverrideFor(string id)
+    public ItemOverride ItemFor(string id)
     {
-        if (!Shelf.TryGetValue(id, out var value)) Shelf[id] = value = new ShelfOverride();
+        if (!Items.TryGetValue(id, out var value)) Items[id] = value = new ItemOverride();
         return value;
     }
 }

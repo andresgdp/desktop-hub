@@ -1,40 +1,63 @@
-# Desktop Game Hub
+# Desktop Hub
 
-Biblioteca de juegos integrada en el escritorio de Windows. Una franja pequeña de portadas vive sobre el fondo, por debajo de las ventanas. Crece al pasar el cursor y se expande a una biblioteca con el arte de cada juego.
+Un escritorio de Windows sin iconos. En reposo solo hay una barra de cristal que refracta el fondo de pantalla, con la hora y los widgets que elijas. Al pasar el cursor se abre y muestra juegos, programas, documentos y carpetas, en pestañas que defines tú.
 
 ## Uso
 
 | Acción | Cómo |
 |---|---|
-| Abrir o cerrar la biblioteca | `Ctrl+Alt+G`, un clic en una portada de la franja, o abrir la app otra vez |
-| Ver más juegos en la franja | Rueda del ratón o las flechas de los lados |
-| Cambiar de juego | Flechas, rueda del ratón o cruceta |
-| Jugar | `Enter`, clic en la portada seleccionada o botón A |
-| Buscar | Escribir directamente |
-| Favorito, cambiar de pestaña, cerrar (mando) | Y, LB/RB, B |
-| Volver a detectar o cerrar la app | Clic derecho en la franja |
+| Abrir la barra | Pasar el cursor por encima (o con un clic, si lo prefieres) |
+| Buscar en todo | `Ctrl+Alt+Espacio`, la lupa, o abrir la app otra vez |
+| Añadir | Arrastrar archivos, programas o carpetas a una pestaña, o el botón + |
+| Editar, fijar, mover o quitar | Clic derecho sobre el elemento o la pestaña |
+| Adjuntar un documento | Arrastrarlo desde la barra, o el botón de copiar |
+| Personalizar | El icono de controles, o clic derecho en la barra |
+| Biblioteca de juegos a pantalla grande | `Ctrl+Alt+G` |
+
+Quitar algo de la barra nunca borra el archivo.
+
+En **Personalizar** se cambian el lugar (12 posiciones), el tamaño y la forma; los widgets (hora en siete estilos, fecha, clima, luna, saludo, música y memoria); el cristal (estilo, color, tinte, desenfoque, refracción, luz y redondez), y las pestañas. Cualquier pestaña puede tener su propia barra.
+
+En la biblioteca de juegos: flechas, rueda o cruceta para moverse; `Enter` o A para jugar; escribir para buscar; Y, LB/RB y B para favorito, pestaña y cerrar.
+
+## Recursos
+
+El cristal usa una imagen fija del fondo y solo se dibuja mientras algo se mueve. En reposo no hay animaciones: un aviso por minuto para el reloj y una comprobación ligera de qué hay en primer plano. Con un fondo animado, la imagen se renueva al abrir la barra o cada diez minutos.
 
 ## Estructura
 
-- `src/GameHub.Core`: detectores (Steam, Epic, Riot, PS2 y carpeta), biblioteca, lanzamiento, tiempo de juego e imágenes. Sin interfaz.
-- `src/GameHub.App`: interfaz WPF. `StripWindow` es la franja y `StageWindow` la biblioteca.
+- `src/GameHub.Core`: detección de juegos (Steam, Epic, Riot, PS2 y carpeta), pestañas y sus carpetas, búsqueda, apertura, tiempo de juego, carátulas y clima. Sin interfaz.
+- `src/GameHub.App`: interfaz WPF.
+  - `Desk` reúne las barras, los atajos y el orden entre ventanas; `DockWindow` es una barra.
+  - `Glass` y `Glass.hlsl` dibujan el cristal; `Wallpaper` captura el fondo, también el de Wallpaper Engine.
+  - `Personalize`, `CoverPicker` y `Menus` son la edición; `Widgets`, lo que se ve en reposo.
+  - `StageWindow` es la biblioteca de juegos.
 - `tests/GameHub.Tests`: pruebas. `RealMachineSmoke` lista lo que se detecta en este PC, sin modificar nada.
+- `tools`: compilar el shader (`compile-shader.py`) y dibujar el icono (`make-icon.py`).
+- `design`: bocetos. Sus imágenes no están en el repositorio.
 
-Para añadir una plataforma, implementa `IGameDetector` y regístralo en `LibraryScanner`.
+Para añadir una plataforma, implementa `IGameDetector` y regístrala en `LibraryScanner`.
 
-## Datos
+## Datos y privacidad
 
-Todo se guarda en `%LOCALAPPDATA%\DesktopGameHub` (`hub.json`, imágenes descargadas y `errors.log`). La app solo se conecta a internet al buscar imágenes, y solo cuando se pide.
+Todo se guarda en `%LOCALAPPDATA%\DesktopGameHub`: `hub.json`, imágenes, miniaturas y `errors.log`.
 
-El tiempo de Steam viene de Steam. El del resto se cuenta desde que se usa la app y mientras esté abierta.
+La app se conecta a internet para dos cosas, y ambas se pueden apagar:
+
+- **Carátulas**: envía el título de los juegos que no tienen a las tiendas de Steam y Microsoft.
+- **Clima**: envía las coordenadas de la ciudad que elijas a Open-Meteo.
+
+El tiempo de juego de Steam viene de Steam. El del resto se cuenta desde que se usa la app y mientras esté abierta.
 
 ## Desarrollo
 
 Requiere el SDK de .NET 10.
 
 ```
-dotnet test
+dotnet test tests/GameHub.Tests
 dotnet publish src/GameHub.App -c Release -o publish
 ```
 
 Hay que cerrar la app antes de publicar.
+
+Las fuentes Albert Sans, Doto e Instrument Serif se distribuyen con licencia SIL OFL; los textos están en `src/GameHub.App/Fonts`.

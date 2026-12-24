@@ -35,12 +35,13 @@ internal sealed class Sandbox : IDisposable
     public string Url(string name, string url, string? icon = null) =>
         File($@"Games Folder\{name}.url", $"[InternetShortcut]\r\nURL={url}\r\n" + (icon is null ? "" : $"IconFile={icon}\r\n"));
 
-    public string Lnk(string name, string target, string arguments = "")
+    public string Lnk(string name, string target, string arguments = "", string? icon = null)
     {
         var path = Path.Combine(Games, name + ".lnk");
         var link = (IShellLinkW)new ShellLink();
         link.SetPath(target);
         link.SetArguments(arguments);
+        if (icon is not null) link.SetIconLocation(icon, 0);
         // Save under an ASCII name first to keep unicode handling in the reader under test.
         ((IPersistFile)link).Save(path, true);
         Marshal.FinalReleaseComObject(link);

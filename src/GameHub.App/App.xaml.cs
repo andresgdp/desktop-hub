@@ -11,7 +11,7 @@ public partial class App : Application
     private const string InstanceName = "DesktopGameHub.Instance";
     private EventWaitHandle? _openSignal;
     private Hub _hub = null!;
-    private StripWindow? _strip;
+    private Desk? _desk;
     private StageWindow? _stage;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -20,23 +20,23 @@ public partial class App : Application
         _openSignal = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName, out var first);
         if (!first)
         {
-            // Opening the app again just brings up the library of the running one.
+            // Opening the app again just opens the bar of the running one, ready to search.
             _openSignal.Set();
             Shutdown();
             return;
         }
-        ThreadPool.RegisterWaitForSingleObject(_openSignal, (_, _) => Dispatcher.BeginInvoke(() => OpenStage()), null, -1, false);
+        ThreadPool.RegisterWaitForSingleObject(_openSignal, (_, _) => Dispatcher.BeginInvoke(() => _desk?.Search()), null, -1, false);
         DispatcherUnhandledException += OnUnhandled;
         // WPF animates at 60 frames per second unless told otherwise.
         Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(Timeline), new FrameworkPropertyMetadata(Native.RefreshRate()));
 
         _hub = new Hub(new HubStore(HubStore.DefaultFolder));
         _hub.Launched += CloseStage;
-        _strip = new StripWindow(_hub);
-        _strip.OpenRequested += OpenStage;
-        _strip.Prepare();
-        await _hub.RescanAsync();
-        if (!e.Args.Contains("--background") && !_hub.Settings.StripVisible) OpenStage();
+        _desk = new Desk(_hub);
+        _desk.LibraryRequested += OpenStage;
+        _desk.Start();
+        await Task.WhenAll(_hub.RescanAsync(), _hub.RescanItemsAsync());
+        _desk.TidySoon();
     }
 
     private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
@@ -63,7 +63,7 @@ public partial class App : Application
         {
             _stage = null;
             // The large backgrounds are gone now; hand their memory back while the hub is idle.
-            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => GC.Collect(2, GCCollectionMode.Aggressive, true, true));
+            _desk?.TidySoon();
         };
         _stage.Present();
     }
@@ -73,6 +73,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _hub?.Save();
+        _desk?.Dispose();
         base.OnExit(e);
     }
 }

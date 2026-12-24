@@ -4,7 +4,7 @@ using System.Text;
 
 namespace GameHub.Core.Detection;
 
-public sealed record LinkShortcut(string Target, string Arguments, string WorkingDirectory);
+public sealed record LinkShortcut(string Target, string Arguments, string WorkingDirectory, string? IconFile = null);
 
 public sealed record UrlShortcut(string Url, string? IconFile);
 
@@ -28,7 +28,11 @@ public static class ShortcutReader
             var arguments = buffer.ToString();
             buffer.Clear();
             link.GetWorkingDirectory(buffer, buffer.Capacity);
-            return new LinkShortcut(target, arguments, Expand(buffer.ToString()));
+            var directory = Expand(buffer.ToString());
+            buffer.Clear();
+            link.GetIconLocation(buffer, buffer.Capacity, out _);
+            var icon = Expand(buffer.ToString());
+            return new LinkShortcut(target, arguments, directory, icon.Length == 0 ? null : icon);
         }
         finally
         {
@@ -71,5 +75,10 @@ public static class ShortcutReader
         void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
         void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int count);
         void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+        void GetHotkey(out short hotkey);
+        void SetHotkey(short hotkey);
+        void GetShowCmd(out int showCmd);
+        void SetShowCmd(int showCmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int count, out int index);
     }
 }

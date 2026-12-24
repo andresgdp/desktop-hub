@@ -14,14 +14,11 @@ public sealed class SettingsPanel : SidePanel
         var s = hub.Settings;
         Title("Ajustes");
 
-        Check("Mostrar la franja en el escritorio", s.StripVisible, v => hub.ChangeSettings(x => x.StripVisible = v));
         Check("Animaciones", s.Animations, v => hub.ChangeSettings(x => x.Animations = v));
-        Check("Iniciar con Windows", hub.StartsWithWindows, v => hub.StartsWithWindows = v);
+        Check("Abrir con Windows", hub.StartsWithWindows, v => hub.StartsWithWindows = v);
 
-        Choices("Posición de la franja", s.StripEdge, v => hub.ChangeSettings(x => x.StripEdge = v),
+        Choices("La biblioteca aparece desde", s.StripEdge, v => hub.ChangeSettings(x => x.StripEdge = v),
             ("Abajo", StripEdge.Bottom), ("Arriba", StripEdge.Top));
-        Choices("Tamaño de la franja", s.StripHeight, v => hub.ChangeSettings(x => x.StripHeight = v),
-            ("Compacta", 148d), ("Normal", 184d), ("Grande", 240d));
         Choices("Tamaño de la biblioteca (al volver a abrirla)", s.StageSize, v => hub.ChangeSettings(x => x.StageSize = v),
             ("Panel", StageSize.Panel), ("Todo el escritorio", StageSize.FullArea));
         Choices("Orden", s.Sort, v => hub.ChangeSettings(x => x.Sort = v),
@@ -91,8 +88,8 @@ public sealed class SettingsPanel : SidePanel
         });
         Add(complete);
         Children.Add(status);
-        Label("Al completar imágenes se envía el nombre de esos juegos a la tienda de Steam.");
-        if (!StripWindow.HotkeyWorks) Label("Otro programa ya usa Ctrl+Alt+G, así que el atajo no está disponible.");
+        Label("Al completar imágenes se envía el nombre de esos juegos a las tiendas de Steam y Microsoft.");
+        if (!Desk.LibraryKeyWorks) Label("Otro programa ya usa Ctrl+Alt+G, así que el atajo no está disponible.");
         Add(Button("Abrir carpeta de datos", hub.OpenDataFolder));
         Add(Button("Cerrar Desktop Game Hub", Application.Current.Shutdown));
     }
