@@ -48,6 +48,7 @@ public sealed class DockWindow : Window
     private WallShot? _shot, _dressed;
     private double _dressedBlur = -1;
     private DateTime _takenAt;
+    private bool _doubt, _over;
     private bool _open, _wanted, _searching, _dragging, _light, _ordering, _retake = true;
     private int _held, _dress, _first, _selected = -1, _columns = 1, _lines = 1, _wheel;
     private string _section = "";
@@ -131,10 +132,44 @@ public sealed class DockWindow : Window
         _ = DressAsync();
     }
 
+    public nint Handle => _handle;
+
     public void Retake()
     {
         _retake = true;
         _ = DressAsync();
+    }
+
+    /// <summary>The wallpaper is changing: the glass shows only the live desktop until <see cref="Wear"/> brings a still of the new one.</summary>
+    public void Doubt()
+    {
+        _dress++;
+        _doubt = true;
+        _glass.Believe(false);
+    }
+
+    /// <summary>A still of the new wallpaper is ready.</summary>
+    public void Wear()
+    {
+        _doubt = false;
+        Retake();
+    }
+
+    /// <summary>The glass always shows the wallpaper: live over the desktop, a still of it over another window.</summary>
+    public void LookBehind()
+    {
+        if (_handle == 0) return;
+        var over = false;
+        if (_open)
+        {
+            var area = _a.Bounds;
+            if (_b.W > 1) area.Union(_b.Bounds);
+            var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            over = Native.CoversWindows(_handle, new Int32Rect((int)((Left + area.X) * dpi), (int)((Top + area.Y) * dpi), (int)(area.Width * dpi), (int)(area.Height * dpi)));
+        }
+        if (over == _over) return;
+        _over = over;
+        _glass.OverDesktop(!over);
     }
 
     // ---- Geometry ----
@@ -314,6 +349,7 @@ public sealed class DockWindow : Window
         if (image is not null) (_dressed, _dressedBlur) = (_shot, look.Blur);
         SetTone();
         _glass.Dress(image, Desk.LightAt(_shot, Left, Top), _shot.LightColor, Desk.TintColor(look, _shot, _light), look);
+        if (!_doubt) _glass.Believe(true);
     }
 
     // ---- At rest ----
@@ -841,8 +877,15 @@ public sealed class DockWindow : Window
         _wanted = inside;
         _hover.Stop();
         if (inside == _open || inside && _hub.Settings.OpenOnClick) return;
+        // The still is renewed while the bar waits, so that nothing changes once it is moving.
+        if (inside) Refresh();
         _hover.Interval = TimeSpan.FromMilliseconds(inside ? 80 : 360);
         _hover.Start();
+    }
+
+    private void Refresh()
+    {
+        if (!_doubt && !_retake && DateTime.UtcNow - _takenAt > TimeSpan.FromSeconds(4)) Retake();
     }
 
     private void SetOpen(bool open)
@@ -861,7 +904,8 @@ public sealed class DockWindow : Window
             foreach (var tile in _made.Values) _sheet.Children.Remove(tile);
             _made.Clear();
             Make(animate: true, 200);
-            if (DateTime.UtcNow - _takenAt > TimeSpan.FromSeconds(8)) Retake();
+            Refresh();
+            LookBehind();
             _ = _hub.RescanItemsAsync(TimeSpan.FromMinutes(1));
         }
         else
@@ -883,14 +927,19 @@ public sealed class DockWindow : Window
         _made.Clear();
         _tiles = [];
         Order();
+        LookBehind();
         _desk.TidySoon();
     }
 
-    /// <summary>At rest the bar lies under every window; open, or while Windows shows the desktop, it is on top.</summary>
+    /// <summary>
+    /// At rest the bar lies under every window; open, or while Windows shows the desktop, it is on top.
+    /// The library always slides over it, never behind its glass.
+    /// </summary>
     public void Order()
     {
         _ordering = true;
-        Native.SetWindowPos(_handle, _open || _desk.ShowingDesktop ? Native.HWND_TOPMOST : Native.HWND_BOTTOM, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        var raised = _open || _desk.ShowingDesktop;
+        Native.SetWindowPos(_handle, !raised ? Native.HWND_BOTTOM : _desk.Library != 0 ? _desk.Library : Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         _ordering = false;
     }
 

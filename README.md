@@ -22,7 +22,7 @@ En la biblioteca de juegos: flechas, rueda o cruceta para moverse; `Enter` o A p
 
 ## Recursos
 
-El centro del cristal claro es transparente de verdad: se ve el fondo tal cual, aunque se mueva. El borde curva una imagen fija del fondo y solo se dibuja mientras algo se mueve. En reposo no hay animaciones: un aviso por minuto para el reloj y una comprobación ligera de qué hay en primer plano. Con un fondo animado, la imagen se renueva al abrir la barra o cada tres minutos.
+El centro del cristal claro es transparente de verdad: se ve el fondo tal cual, aunque se mueva. El borde curva una imagen fija del fondo y solo se dibuja mientras algo se mueve. En reposo no hay animaciones: un aviso por minuto para el reloj y una comprobación ligera de qué hay en primer plano. Cuando cambia el fondo, Wallpaper Engine lo anuncia y el cristal muestra solo el escritorio en vivo hasta tener la imagen nueva. Sobre la ventana de otro programa, el cristal sigue mostrando el fondo. Con un fondo animado, la imagen se renueva al acercar el cursor o cada tres minutos.
 
 ## Estructura
 

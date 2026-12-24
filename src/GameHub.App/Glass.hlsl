@@ -7,7 +7,7 @@ float4 R : register(c3);  // both radii, refraction, brightness of the rim
 float4 L : register(c4);  // where the light is, amount of tint, how see-through the pane is
 float4 LC : register(c5);
 float4 TC : register(c6);
-float4 M : register(c7);  // white veil, prism, shadow
+float4 M : register(c7);  // white veil, prism, shadow, how much the still can be trusted
 float4 P : register(c8);  // the pointer and how much it lights the pane
 
 float box(float2 p, float4 q, float r)
@@ -46,7 +46,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float3 g = float3(wall(p - bend * (1 + split)).r, wall(p - bend).g, wall(p - bend * (1 - split)).b);
 
     // Where nothing bends, the pane lets the real desktop through, even if it moves.
-    float cover = 1 - L.w * (1 - smoothstep(0, 0.35, t));
+    float cover = (1 - L.w * (1 - smoothstep(0, 0.35, t))) * M.w;
     g *= cover;
     g = lerp(g, TC.rgb, L.z);
     cover = lerp(cover, 1, L.z);

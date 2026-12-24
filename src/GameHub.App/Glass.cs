@@ -52,8 +52,8 @@ public sealed class Glass : FrameworkElement
     public const double Margin_ = 64;
     private readonly GlassEffect _effect = new();
     private readonly Rectangle _pane = new() { Fill = Brushes.Black };
-    // Both shapes, and then the light that follows the pointer.
-    private const int Shapes = 10, Values = 13;
+    // Both shapes, the light that follows the pointer, the trust in the still, and how much of the live desktop shows.
+    private const int Shapes = 10, Trust = 13, Live = 14, Values = 15;
     private readonly double[] _now = new double[Values], _speed = new double[Values], _goal = new double[Values];
     private double _flow;
     private readonly Stopwatch _clock = new();
@@ -64,6 +64,7 @@ public sealed class Glass : FrameworkElement
     {
         IsHitTestVisible = false;
         _pane.Effect = _effect;
+        _now[Trust] = _goal[Trust] = _now[Live] = _goal[Live] = 100;
         AddVisualChild(_pane);
     }
 
@@ -87,16 +88,17 @@ public sealed class Glass : FrameworkElement
         _refraction = look.Refraction;
         _rim = look.Rim / 100;
         _motion = look.Motion;
-        var clear = Math.Clamp(1 - (look.Blur - 1) / 5, 0, 1);
-        _effect.SetValue(GlassEffect.MatterProperty, new Point4D(look.Bright / 100 * 0.4, look.Prism / 100, look.Shadow / 100 * 0.7, 0));
-        _effect.SetValue(GlassEffect.LightProperty, new Point4D(light.X, light.Y, look.Tint / 100, clear));
+        _clear = Math.Clamp(1 - (look.Blur - 1) / 5, 0, 1);
+        _matter = new Point4D(look.Bright / 100 * 0.4, look.Prism / 100, look.Shadow / 100 * 0.7, 0);
+        _light = new Point4D(light.X, light.Y, look.Tint / 100, 0);
         _effect.SetValue(GlassEffect.LightColorProperty, Vector(lightColor));
         _effect.SetValue(GlassEffect.TintProperty, Vector(tint));
         Draw();
     }
 
     private GlassMotion _motion;
-    private double _refraction, _rim;
+    private double _refraction, _rim, _clear;
+    private Point4D _matter, _light;
     private Size _size;
     private static Point4D Vector(Color c) => new(c.R / 255.0, c.G / 255.0, c.B / 255.0, 1);
 
@@ -131,6 +133,26 @@ public sealed class Glass : FrameworkElement
         else if (_goal[12] == 0) return;
         else _goal[12] = 0;
         Run();
+    }
+
+    /// <summary>
+    /// The wallpaper is changing: the still is hidden at once and the whole pane shows the live desktop.
+    /// When a new still arrives, the bent edge comes back softly.
+    /// </summary>
+    public void Believe(bool still)
+    {
+        if (_goal[Trust] == (still ? 100 : 0)) return;
+        _goal[Trust] = still ? 100 : 0;
+        if (!still || !Animations) (_now[Trust], _speed[Trust]) = (_goal[Trust], 0);
+        if (still && Animations) Run(); else Draw();
+    }
+
+    /// <summary>With another program behind, the pane shows the still of the wallpaper instead of that program.</summary>
+    public void OverDesktop(bool yes)
+    {
+        _goal[Live] = _now[Live] = yes ? 100 : 0;
+        _speed[Live] = 0;
+        Draw();
     }
 
     /// <summary>Stiffness and damping of one value. Position and size of one axis share them, or the fixed edge would shake.</summary>
@@ -196,6 +218,9 @@ public sealed class Glass : FrameworkElement
         _effect.SetValue(GlassEffect.AProperty, new Point4D(_now[0], _now[1], Math.Max(0, _now[2]), Math.Max(0, _now[3])));
         _effect.SetValue(GlassEffect.BProperty, new Point4D(_now[5], _now[6], Math.Max(0, _now[7]), Math.Max(0, _now[8])));
         _effect.SetValue(GlassEffect.LookProperty, new Point4D(Math.Max(0, _now[4]), Math.Max(0, _now[9]), _refraction, _rim));
+        var trust = Math.Clamp(_now[Trust] / 100, 0, 1);
+        _effect.SetValue(GlassEffect.MatterProperty, new Point4D(_matter.X, _matter.Y, _matter.Z, trust));
+        _effect.SetValue(GlassEffect.LightProperty, new Point4D(_light.X, _light.Y, _light.Z, _clear * _now[Live] / 100));
         _effect.SetValue(GlassEffect.PointerProperty, new Point4D(_now[10], _now[11], Math.Max(0, _now[12]) / 100, 0));
     }
 }

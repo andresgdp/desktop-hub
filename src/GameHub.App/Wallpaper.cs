@@ -54,6 +54,14 @@ public sealed class WallShot
         Tone = Color.FromRgb((byte)(tone[2] / toneWeight), (byte)(tone[1] / toneWeight), (byte)(tone[0] / toneWeight));
     }
 
+    /// <summary>Average difference between two pictures of the whole screen, 0 to 255.</summary>
+    public double Distance(WallShot other)
+    {
+        long sum = 0;
+        for (var i = 0; i < _small.Length; i++) sum += Math.Abs(_small[i] - other._small[i]);
+        return (double)sum / _small.Length;
+    }
+
     /// <summary>Average brightness, 0 to 1, of an area given as fractions of the screen.</summary>
     public double Behind(Rect area)
     {
@@ -82,7 +90,10 @@ public sealed class WallShot
         if (r > 0)
         {
             var other = new byte[data.Length];
-            for (var pass = 0; pass < 3; pass++)
+            // One wider pass spreads as much as three of a single pixel, in a third of the time.
+            var passes = r == 1 ? 1 : 3;
+            if (r == 1) r = 2;
+            for (var pass = 0; pass < passes; pass++)
             {
                 Box(data, other, w, h, r, 4, w * 4);
                 Box(other, data, h, w, r, w * 4, 4);
@@ -168,6 +179,13 @@ public static class Wallpaper
         if (v < 0) v = -v - 1;
         if (v >= size) v = 2 * size - 1 - v;
         return Math.Clamp(v, 0, size - 1);
+    }
+
+    /// <summary>True for the windows in which Wallpaper Engine draws.</summary>
+    public static bool IsEngine(nint window)
+    {
+        var name = new System.Text.StringBuilder(64);
+        return GetClassName(window, name, name.Capacity) > 3 && name.ToString().StartsWith("WPE", StringComparison.Ordinal);
     }
 
     /// <summary>Changes when another wallpaper takes the place of the current one.</summary>

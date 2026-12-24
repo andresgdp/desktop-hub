@@ -154,7 +154,8 @@ public abstract class GlassDialog : Window
         Content = new Grid { Children = { _glass, new Grid { Margin = new Thickness(Pad), Background = Ui.Brush(Color.FromArgb(1, 0, 0, 0)), Children = { content } } } };
         KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) Close(); };
         desk.Hub.SettingsChanged += Restyle;
-        Closed += (_, _) => { desk.Hub.SettingsChanged -= Restyle; desk.TidySoon(); };
+        desk.WallpaperChanged += Restyle;
+        Closed += (_, _) => { desk.Hub.SettingsChanged -= Restyle; desk.WallpaperChanged -= Restyle; desk.TidySoon(); };
     }
 
     private void Restyle() => _ = DressAsync();

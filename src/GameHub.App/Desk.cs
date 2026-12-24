@@ -27,6 +27,8 @@ public sealed class Desk : IDisposable
     private Personalize? _panel;
     private int _tries, _beats;
     private nint _source;
+    private int _change;
+    private readonly WallpaperWatch _changes;
 
     public Desk(Hub hub)
     {
@@ -39,21 +41,20 @@ public sealed class Desk : IDisposable
         const uint keys = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT;
         LibraryKeyWorks = Native.RegisterHotKey(_marker.Handle, LibraryKey, keys, 'G');
         SearchKeyWorks = Native.RegisterHotKey(_marker.Handle, SearchKey, keys, 0x20);
-        _onForeground = (_, _, _, _, _, _, _) => FollowDesktop();
+        _onForeground = (_, _, _, _, _, _, _) => { FollowDesktop(); foreach (var dock in _docks.Values) dock.LookBehind(); };
         _hook = Native.SetWinEventHook(EventForeground, EventForeground, 0, _onForeground, 0, 0, 0);
+        _changes = new WallpaperWatch(() => _ = ChangeAsync());
         // Windows does not always announce "show desktop", so also look now and then.
         _watch.Tick += (_, _) =>
         {
             FollowDesktop();
+            foreach (var dock in _docks.Values) dock.LookBehind();
             if (++_beats % 10 != 0) return;
+            _changes.Follow();
             var source = Wallpaper.Source();
             if (source == _source) return;
-            // Another wallpaper: it needs a moment to draw its first picture.
-            _source = source;
-            _tries = 13;
-            _wallpaper.Stop();
-            _wallpaper.Start();
-            RetakeAll();
+            // The announcement was missed.
+            _ = ChangeAsync();
         };
         _tidy.Tick += (_, _) => { _tidy.Stop(); GC.Collect(2, GCCollectionMode.Aggressive, true, true); };
         // At sign-in the bars are ready before Wallpaper Engine draws anything.
@@ -78,6 +79,45 @@ public sealed class Desk : IDisposable
         Sync();
         _pulse.Beat();
         _watch.Start();
+        _wallpaper.Start();
+    }
+
+    public event Action? WallpaperChanged;
+    /// <summary>Window of the library while it is open. The bars stay under it.</summary>
+    public nint Library { get; private set; }
+    public bool IsDock(nint window) => _docks.Values.Any(d => d.Handle == window);
+
+    public void Under(nint library)
+    {
+        Library = library;
+        foreach (var dock in _docks.Values) dock.Order();
+    }
+
+    /// <summary>
+    /// From the first sign of another wallpaper until it has drawn a steady picture, the bars show the live desktop only.
+    /// </summary>
+    private async Task ChangeAsync()
+    {
+        var turn = ++_change;
+        foreach (var dock in _docks.Values) dock.Doubt();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        WallShot? last = null;
+        while (clock.ElapsedMilliseconds < 3000)
+        {
+            await Task.Delay(90);
+            if (turn != _change) return;
+            var shot = await Task.Run(() => Wallpaper.Take(new Int32Rect(0, 0, 1, 1)));
+            if (turn != _change) return;
+            var steady = last is not null && last.Live == shot.Live && last.Distance(shot) < 2.5;
+            last = shot;
+            if (steady && clock.ElapsedMilliseconds > 350) break;
+        }
+        _source = Wallpaper.Source();
+        foreach (var dock in _docks.Values) dock.Wear();
+        WallpaperChanged?.Invoke();
+        // Some wallpapers fade in slowly or load late.
+        _tries = 13;
+        _wallpaper.Stop();
         _wallpaper.Start();
     }
 
@@ -150,6 +190,9 @@ public sealed class Desk : IDisposable
         {
             case Native.WM_HOTKEY when wParam == LibraryKey: OpenLibrary(); handled = true; break;
             case Native.WM_HOTKEY when wParam == SearchKey: Search(); handled = true; break;
+            case Native.WM_SETTINGCHANGE when wParam == 0x14: // Windows has another wallpaper.
+                _ = ChangeAsync();
+                break;
             case Native.WM_DISPLAYCHANGE or Native.WM_SETTINGCHANGE:
                 Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, () =>
                 {
@@ -190,6 +233,7 @@ public sealed class Desk : IDisposable
         Native.UnregisterHotKey(_marker.Handle, LibraryKey);
         Native.UnregisterHotKey(_marker.Handle, SearchKey);
         Native.UnhookWinEvent(_hook);
+        _changes.Dispose();
         _watch.Stop();
         _marker.Dispose();
     }

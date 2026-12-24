@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows;
 
 namespace GameHub.App;
 
@@ -70,6 +71,33 @@ internal static class Native
         if (((GetAsyncKeyState(1) | GetAsyncKeyState(2)) & 0x8001) == 0 || !GetCursorPos(out var at)) return false;
         GetWindowThreadProcessId(WindowFromPoint(at), out var process);
         return process != Environment.ProcessId;
+    }
+
+    private struct Box { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Box box);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
+
+    /// <summary>True when, under <paramref name="hwnd"/>, some window lies between that area of the screen and the desktop.</summary>
+    public static bool CoversWindows(nint hwnd, Int32Rect area)
+    {
+        const uint next = 2;
+        const int cloaked = 14;
+        const long clickThrough = 0x20;
+        for (var h = GetWindow(hwnd, next); h != 0; h = GetWindow(h, next))
+        {
+            if (!IsWindowVisible(h) || IsIconic(h)) continue;
+            if (FindWindowEx(h, 0, "SHELLDLL_DefView", null) != 0) return false;
+            if (!GetWindowRect(h, out var r) || r.Left >= area.X + area.Width || r.Right <= area.X || r.Top >= area.Y + area.Height || r.Bottom <= area.Y) continue;
+            if ((GetWindowLongPtr(h, GWL_EXSTYLE) & clickThrough) != 0) continue;
+            if (DwmGetWindowAttribute(h, cloaked, out var hidden, 4) == 0 && hidden != 0) continue;
+            GetWindowThreadProcessId(h, out var process);
+            // The bars themselves are glass; the library and the dialogs are not worth looking through either.
+            if (process == Environment.ProcessId && Desk.Current?.IsDock(h) == true) continue;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>True when the window that holds the desktop icons is in front of <paramref name="hwnd"/>.</summary>

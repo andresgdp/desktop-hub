@@ -62,9 +62,12 @@ public partial class App : Application
         _stage.Closed += (_, _) =>
         {
             _stage = null;
+            _desk?.Under(0);
             // The large backgrounds are gone now; hand their memory back while the hub is idle.
             _desk?.TidySoon();
         };
+        // The bars go under the library before it shows, so it never appears behind their glass.
+        _desk?.Under(new System.Windows.Interop.WindowInteropHelper(_stage).EnsureHandle());
         _stage.Present();
     }
 
