@@ -82,7 +82,7 @@ public sealed class Hub
         _itemsAt = DateTime.UtcNow;
         var scan = ++_itemScan;
         // A copy, because the sections can be edited meanwhile.
-        var sections = Settings.Sections.Select(s => new HubSection { Id = s.Id, Name = s.Name, Kind = s.Kind, Folders = [.. s.Folders], ShowFolders = s.ShowFolders, Items = [.. s.Items] }).ToList();
+        var sections = Settings.Sections.Select(s => new HubSection { Id = s.Id, Name = s.Name, Kind = s.Kind, Folders = [.. s.Folders], ShowFolders = s.ShowFolders, Items = [.. s.Items], Removed = [.. s.Removed] }).ToList();
         var found = await Task.Run(() => SectionScanner.Scan(sections));
         if (scan != _itemScan) return;
         ItemErrors = found.Errors;

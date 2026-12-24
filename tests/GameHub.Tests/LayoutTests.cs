@@ -175,10 +175,10 @@ public class LayoutTests
         Layout.MoveItem(s, items[2], -5);
         Assert.Equal(["c", "a", "b"], Visible().Select(i => i.Title));
 
-        foreach (var item in Visible()) Layout.RemoveItem(s, data, item);
+        foreach (var item in Visible()) Layout.RemoveItem(s, item);
         Assert.Empty(Visible());
         Assert.Empty(section.Items);
-        Assert.Equal(["item:" + inside.ToLowerInvariant()], data.Items.Keys);
+        Assert.Equal([inside], section.Removed);
         Assert.True(File.Exists(inside) && File.Exists(outside));
 
         Assert.Equal(1, Layout.AddPaths(s, data, section.Id, [inside]));
@@ -186,8 +186,38 @@ public class LayoutTests
 
         // One that only comes from the folder is just hidden.
         section.Items.Clear();
-        Layout.RemoveItem(s, data, Assert.Single(Visible()));
+        Layout.RemoveItem(s, Assert.Single(Visible()));
         Assert.Empty(Visible());
         Layout.MoveItem(s, items[0], 1);
+    }
+
+    [Fact]
+    public void Sending_an_item_takes_it_out_of_one_section_only()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var file = Path.Combine(root, "a.txt");
+            File.WriteAllText(file, "");
+            var (s, data) = (new HubSettings(), new HubData());
+            Layout.Ensure(s);
+            HubSection from = Layout.AddSection(s, "Trabajo"), to = Layout.AddSection(s, "Documentos");
+            from.Folders.Add(root);
+            List<HubItem> In(HubSection x) => ItemLibrary.InSection(ItemLibrary.Merge(SectionScanner.Scan(s.Sections).Items, data), x);
+
+            Assert.True(Layout.SendItem(s, data, Assert.Single(In(from)), to.Id));
+            Assert.Empty(In(from));
+            var moved = Assert.Single(In(to));
+            Assert.False(Layout.SendItem(s, data, moved, "games"));
+            Assert.False(Layout.SendItem(s, data, moved, to.Id));
+
+            // Back where it was: its folder lists it again, not a copy added by hand.
+            Assert.True(Layout.SendItem(s, data, moved, from.Id));
+            Assert.Empty(In(to));
+            Assert.False(Assert.Single(In(from)).AddedByHand);
+            Assert.Empty(from.Removed);
+            Assert.True(File.Exists(file));
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 }

@@ -27,6 +27,8 @@ public sealed class HubSection
     public string? Icon { get; set; }
     /// <summary>Paths added by hand, in the user's order.</summary>
     public List<string> Items { get; set; } = [];
+    /// <summary>Paths of its folders that the user does not want in this section.</summary>
+    public List<string> Removed { get; set; } = [];
     public bool Visible { get; set; } = true;
     public string DockId { get; set; } = "main";
 }

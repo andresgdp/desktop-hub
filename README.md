@@ -9,7 +9,8 @@ Un escritorio de Windows sin iconos. En reposo solo hay una barra de cristal que
 | Abrir la barra | Pasar el cursor por encima (o con un clic, si lo prefieres) |
 | Buscar en todo | `Ctrl+Alt+Espacio`, la lupa, o abrir la app otra vez |
 | Añadir | Arrastrar archivos, programas o carpetas a una pestaña, o el botón + |
-| Editar, fijar, mover o quitar | Clic derecho sobre el elemento o la pestaña |
+| Editar, fijar, mover a otra pestaña o quitar | Clic derecho sobre el elemento |
+| Ir a la carpeta que muestra una pestaña | Clic derecho sobre la pestaña, o el botón + |
 | Adjuntar un documento | Arrastrarlo desde la barra, o el botón de copiar |
 | Personalizar | El icono de controles, o clic derecho en la barra |
 | Biblioteca de juegos a pantalla grande | `Ctrl+Alt+G` |

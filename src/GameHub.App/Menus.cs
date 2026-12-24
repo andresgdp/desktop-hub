@@ -20,6 +20,27 @@ public static class Menus
         menu.Item("Abrir", () => { if (ItemLauncher.Open(item) is { } error) hub.Notify(error); }, !item.Missing);
         menu.Item("Mostrar en su carpeta", () => { if (ItemLauncher.Reveal(item) is { } error) hub.Notify(error); });
         menu.Line();
+        var others = hub.Settings.Sections.Where(s => s.Kind == SectionKind.Items && s.Id != item.SectionId).ToList();
+        if (others.Count > 0)
+        {
+            var move = menu.Item("Mover a");
+            var add = menu.Item("Añadir también a");
+            foreach (var other in others)
+            {
+                move.Item(other.Name, () =>
+                {
+                    hub.EditLayout(s => Layout.SendItem(s, hub.Data, item, other.Id));
+                    hub.Notify($"{item.Title} ahora está en {other.Name}");
+                }, sign: Signs.For(other));
+                add.Item(other.Name, () => hub.AddPaths(other.Id, [item.Path]), sign: Signs.For(other));
+            }
+        }
+        menu.Item(section is null ? "Quitar" : $"Quitar de {section.Name}", () =>
+        {
+            hub.EditLayout(s => Layout.RemoveItem(s, item));
+            hub.Notify($"{item.Title} ya no está aquí. El archivo sigue en su sitio");
+        });
+        menu.Line();
         menu.Item("Cambiar nombre…", () => Ask.Text(desk, "Cambiar nombre", "Solo cambia aquí; el archivo no se toca.", item.Title, "Guardar", name => hub.EditItem(item.Id, o => o.Title = name)));
         var icon = menu.Item("Icono");
         icon.Item("Elegir una imagen…", () => { if (PickImage() is { } file) hub.EditItem(item.Id, o => o.Icon = file); });
@@ -30,18 +51,6 @@ public static class Menus
             menu.Item("Mover antes", () => hub.EditLayout(s => Layout.MoveItem(s, item, -1)));
             menu.Item("Mover después", () => hub.EditLayout(s => Layout.MoveItem(s, item, 1)));
         }
-        var others = hub.Settings.Sections.Where(s => s.Kind == SectionKind.Items && s.Id != item.SectionId).ToList();
-        if (others.Count > 0)
-        {
-            var add = menu.Item("Añadir también a");
-            foreach (var other in others) add.Item(other.Name, () => hub.AddPaths(other.Id, [item.Path]));
-        }
-        menu.Line();
-        menu.Item(section is null ? "Quitar" : $"Quitar de {section.Name}", () =>
-        {
-            hub.EditLayout(s => Layout.RemoveItem(s, hub.Data, item));
-            hub.Notify($"{item.Title} ya no está aquí. El archivo sigue en su sitio");
-        });
         return menu;
     }
 
@@ -77,13 +86,33 @@ public static class Menus
             menu.Item("Añadir juego…", () => { if (PickFiles("Programas|*.exe;*.lnk;*.url;*.bat") is { } files) Receive(desk, section, files); });
             return;
         }
-        menu.Item("Añadir archivos o programas…", () => { if (PickFiles("Todos los archivos|*.*") is { } files) Receive(desk, section, files); });
-        menu.Item("Añadir el acceso a una carpeta…", () => { if (PickFolder() is { } folder) Receive(desk, section, [folder]); });
-        menu.Item("Mostrar lo que hay en una carpeta…", () =>
+        OpenFolders(menu, desk, section);
+        menu.Item("Añadir archivos o programas…", () => { if (PickFiles("Todos los archivos|*.*", FolderOf(section)) is { } files) Receive(desk, section, files); });
+        menu.Item("Añadir el acceso a una carpeta…", () => { if (PickFolder(FolderOf(section)) is { } folder) Receive(desk, section, [folder]); });
+        menu.Item(section.Folders.Count > 0 ? "Mostrar aquí también otra carpeta…" : "Mostrar aquí lo que hay en una carpeta…", () =>
         {
-            if (PickFolder() is { } folder) desk.Hub.EditLayout(_ => { if (!section.Folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) section.Folders.Add(folder); });
+            if (PickFolder(FolderOf(section)) is { } folder) desk.Hub.EditLayout(_ => { if (!section.Folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) section.Folders.Add(folder); });
         });
     }
+
+    /// <summary>Opens in Explorer the folders a section shows, to tidy the real files.</summary>
+    private static void OpenFolders(ItemsControl menu, Desk desk, HubSection section)
+    {
+        void Open(string folder) { if (ItemLauncher.OpenFolder(folder) is { } error) desk.Hub.Notify(error); }
+        if (section.Folders.Count == 0) return;
+        if (section.Folders is [var only]) menu.Item($"Ir a la carpeta «{NameOf(only)}»", () => Open(only)).ToolTip = only;
+        else
+        {
+            var all = menu.Item("Ir a la carpeta");
+            foreach (var folder in section.Folders.ToList()) all.Item(NameOf(folder), () => Open(folder)).ToolTip = folder;
+        }
+        menu.Line();
+    }
+
+    private static string NameOf(string folder) => Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } name ? name : folder;
+
+    /// <summary>Where the choosers of a section start: the folder it already shows.</summary>
+    private static string? FolderOf(HubSection section) => section.Folders.FirstOrDefault(Directory.Exists);
 
     public static ContextMenu Section(Desk desk, HubSection section)
     {
@@ -106,11 +135,12 @@ public static class Menus
             if (broken.Count > 0)
                 menu.Item($"Ocultar accesos rotos ({broken.Count})", () =>
                 {
-                    hub.EditLayout(s => { foreach (var item in broken) Layout.RemoveItem(s, hub.Data, item); });
+                    hub.EditLayout(s => { foreach (var item in broken) Layout.RemoveItem(s, item); });
                     hub.Notify(broken.Count == 1 ? "1 acceso roto oculto. El archivo sigue en su carpeta" : $"{broken.Count} accesos rotos ocultos. Los archivos siguen en su carpeta");
                 });
             var hidden = hub.Data.Items.Where(i => i.Value.Hidden && section.Folders.Any(f => string.Equals("item:" + f.TrimEnd('\\'), Path.GetDirectoryName(i.Key[5..]) is { } d ? "item:" + d : "", StringComparison.OrdinalIgnoreCase))).ToList();
-            if (hidden.Count > 0) menu.Item($"Recuperar lo que quitaste ({hidden.Count})", () => { foreach (var (_, o) in hidden) o.Hidden = false; hub.EditLayout(_ => { }); });
+            var gone = hidden.Count + section.Removed.Count;
+            if (gone > 0) menu.Item($"Recuperar lo que quitaste ({gone})", () => { foreach (var (_, o) in hidden) o.Hidden = false; hub.EditLayout(_ => section.Removed.Clear()); });
         }
         menu.Line();
         menu.Item("Cambiar nombre…", () => Ask.Text(desk, "Cambiar nombre", "Nombre de la pestaña", section.Name, "Guardar", name => hub.EditLayout(_ => section.Name = name)));
@@ -167,16 +197,16 @@ public static class Menus
         if (choose && hub.Find(id) is { } added) new CoverPicker(desk, added).Present();
     }
 
-    private static string[]? PickFiles(string filter)
+    private static string[]? PickFiles(string filter, string? start = null)
     {
         // Shortcuts are added as they are, with their arguments and icon.
-        var dialog = new OpenFileDialog { Filter = filter, Multiselect = true, DereferenceLinks = false, Title = "Elige qué añadir" };
+        var dialog = new OpenFileDialog { Filter = filter, Multiselect = true, DereferenceLinks = false, Title = "Elige qué añadir", InitialDirectory = start ?? "" };
         return dialog.ShowDialog() == true ? dialog.FileNames : null;
     }
 
-    public static string? PickFolder()
+    public static string? PickFolder(string? start = null)
     {
-        var dialog = new OpenFolderDialog { Title = "Elige una carpeta" };
+        var dialog = new OpenFolderDialog { Title = "Elige una carpeta", InitialDirectory = start ?? "" };
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
     }
 

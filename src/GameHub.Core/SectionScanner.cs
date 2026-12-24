@@ -46,9 +46,10 @@ public static partial class SectionScanner
                 else if (seen.Add(path)) Add(path, section, byHand: true);
             }
 
+            var removed = section.Removed.ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var folder in section.Folders)
                 foreach (var path in Entries(folder, section.ShowFolders, errors))
-                    if (seen.Add(path)) Add(path, section, byHand: false);
+                    if (!removed.Contains(path) && seen.Add(path)) Add(path, section, byHand: false);
         }
 
         return new ScanItems(items, errors);

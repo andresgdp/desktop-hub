@@ -30,6 +30,12 @@ public static class ItemLauncher
         });
     }
 
+    /// <summary>Opens a folder in Explorer. Returns null on success, or a message for the user.</summary>
+    public static string? OpenFolder(string folder) =>
+        SectionScanner.Normalize(folder) is { } path && Directory.Exists(path)
+            ? Start(new ProcessStartInfo(path) { UseShellExecute = true })
+            : $"No se encuentra la carpeta {folder}";
+
     /// <summary>Shows the item selected in Explorer. Returns null on success, or a message for the user.</summary>
     public static string? Reveal(HubItem item)
     {

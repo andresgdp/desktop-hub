@@ -84,6 +84,7 @@ public static class Layout
         {
             if (SectionScanner.Normalize(entry) is not { } path) continue;
             if (data.Items.TryGetValue(SectionScanner.IdOf(path), out var o)) o.Hidden = false;
+            section.Removed.RemoveAll(p => Same(p, path));
             if (section.Items.Any(p => Same(p, path))) continue;
             section.Items.Add(path);
             added++;
@@ -91,12 +92,23 @@ public static class Layout
         return added;
     }
 
-    public static void RemoveItem(HubSettings s, HubData data, HubItem item)
+    public static void RemoveItem(HubSettings s, HubItem item)
     {
         if (Find(s, item.SectionId) is not { } section) return;
         section.Items.RemoveAll(p => Same(p, item.Path));
-        // A folder would list it again, so it has to be hidden as well.
-        if (!item.AddedByHand || ComesFromFolder(section, item.Path)) data.ItemFor(item.Id).Hidden = true;
+        // A folder would list it again, so the section has to remember it.
+        if ((!item.AddedByHand || ComesFromFolder(section, item.Path)) && !section.Removed.Any(p => Same(p, item.Path))) section.Removed.Add(item.Path);
+    }
+
+    /// <summary>Takes an item out of its section and puts it in another one. The file stays where it is.</summary>
+    public static bool SendItem(HubSettings s, HubData data, HubItem item, string sectionId)
+    {
+        if (sectionId == item.SectionId || Find(s, sectionId) is not { Kind: SectionKind.Items } to) return false;
+        RemoveItem(s, item);
+        // Its own folder may be the one that lists it there.
+        var back = to.Removed.RemoveAll(p => Same(p, item.Path)) > 0;
+        if (!back || !ComesFromFolder(to, item.Path)) AddPaths(s, data, sectionId, [item.Path]);
+        return true;
     }
 
     public static void MoveItem(HubSettings s, HubItem item, int by)
