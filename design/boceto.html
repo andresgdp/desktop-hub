@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Desktop Hub: boceto</title>
+<style>
+:root{--ink:#10141E;--text:#F4F6FA;--soft:#C3CAD6;--field:#2A3245;--accent:#D9DEE8;--on:#10141E;--ease:cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box;margin:0}
+body{height:100vh;overflow:hidden;background:#0c0d10 url(assets/fuji.png) center/cover;color:var(--text);font:15px/1.4 "Segoe UI",sans-serif}
+button{font:600 16px Bahnschrift,"Segoe UI",sans-serif;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+h2{font:600 24px/1.1 Bahnschrift,sans-serif}
+.act{height:38px;padding:0 18px;border-radius:6px;background:#ffffff26}.act.main{background:var(--accent);color:var(--on)}
+.tab{color:var(--soft);padding:4px 0 6px;border-bottom:3px solid transparent;font-weight:400}
+.tab[aria-selected=true]{color:var(--text);border-color:var(--accent)}
+/* Repisa */
+#card{position:fixed;left:50%;bottom:16px;translate:-50% 0;background:#10141ED9;border-radius:14px;box-shadow:inset 0 0 0 1px #ffffff2e;overflow:hidden;width:var(--w);height:66px;transition:width .3s var(--ease),height .3s var(--ease)}
+#mini{position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-end;gap:30px;padding:9px;transition:opacity .2s}
+.zone{display:flex;align-items:flex-end;gap:6px;height:48px}
+.zone img{display:block}.c{width:32px;height:48px;object-fit:cover;border-radius:4px}.i{width:36px;height:36px;margin-bottom:6px}.d{width:35px;height:45px;object-fit:cover;object-position:top;border-radius:1px}
+#full{position:absolute;inset:0;opacity:0;pointer-events:none;display:grid;grid-template-columns:270px 1fr auto;gap:22px;padding:14px 22px 14px 26px;transition:opacity .2s}
+#card.open{width:1180px;height:208px}#card.open #mini{opacity:0;pointer-events:none}#card.open #full{opacity:1;pointer-events:auto}
+#full nav{display:flex;gap:20px;margin-bottom:16px}
+#full p{color:var(--soft);margin:4px 0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#full h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;gap:8px}
+.rail{display:flex;align-items:flex-end;gap:12px;min-width:0;overflow:hidden}
+.t{flex:none;padding:0;transition:height .3s var(--ease),width .3s var(--ease),opacity .2s;position:relative}
+.t img{width:100%;height:100%;display:block}
+.juegos .t{width:96px;height:144px}.juegos .t.on{width:120px;height:180px}.juegos img{object-fit:cover}
+.documentos .t{width:108px;height:140px}.documentos .t.on{width:139px;height:180px}.documentos img{object-fit:cover;object-position:top;background:#fff}
+.trabajo .t{width:84px;height:84px;margin-bottom:48px;opacity:.75}.trabajo .t.on{width:104px;height:104px;margin-bottom:38px;opacity:1}
+/* Biblioteca */
+#stage{position:fixed;inset:auto 0 0;height:66vh;min-height:600px;background:var(--ink);translate:0 101%;visibility:hidden;transition:translate .32s var(--ease),visibility .32s;overflow:hidden}
+#stage.open{translate:0 0;visibility:visible}
+#hero{position:absolute;inset:0;background-size:cover;background-position:top}
+#hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#10141ee6,#10141e80 30%,#10141e00 62%),linear-gradient(#10141ea0,#10141e00 20% 45%,#10141ef2 86%)}
+#sheet{position:absolute;right:9vw;top:84px;width:400px;box-shadow:0 30px 70px #000a;display:none}
+#big{position:absolute;right:14vw;top:110px;width:210px;display:none}
+#front{position:relative;height:100%;padding:24px 64px 32px;display:flex;flex-direction:column}
+#front header{display:flex;gap:30px;align-items:center}#front .tab{font-size:20px}
+#front input{margin-left:auto;width:320px;height:44px;border:2px solid transparent;border-radius:6px;background:var(--field);color:var(--text);padding:0 14px;font:inherit}
+#front input:focus{outline:0;border-color:var(--accent)}#front input::placeholder{color:var(--soft)}
+#info{margin-top:auto;margin-bottom:26px;max-width:640px}#info h2{font-size:58px;text-wrap:balance}#info p{font-size:17px;margin:14px 0 20px}
+#info .act{height:54px;padding:0 26px;font-size:18px}
+#stage .rail{height:210px;flex:none}
+#stage .juegos .t.on{width:140px;height:210px}#stage .documentos .t.on{width:162px;height:210px}
+#toast{position:fixed;left:50%;top:32px;translate:-50% 0;background:#1B2130;padding:12px 20px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div id="card" tabindex="-1"><div id="mini"></div><div id="full"></div></div>
+<section id="stage" aria-label="Biblioteca"><div id="hero"></div><img id="sheet" alt=""><img id="big" alt=""><div id="front"></div></section>
+<div id="toast" role="status"></div>
+<script>
+const S={
+ juegos:{name:'Juegos',cls:'c',items:[['Elden Ring','Jugado hace 3 días','g_er.jpg','#E2B45C'],['Fortnite','Jugado ayer','g_fn.jpg','#C9A0EE'],['Rocket League','Jugado hace una semana','g_rl.jpg','#7FB2F0'],['STAR WARS Jedi: Survivor','Jugado hace un mes','g_jedi.jpg','#F08A62'],['Project Zomboid','Steam','g4.jpg','#8FA9D8'],['Mafia','Steam','g2.jpg','#F0A05A'],['Dota Underlords','Steam','g3.jpg','#D9905A']]},
+ trabajo:{name:'Trabajo',cls:'i',items:[['Photoshop','Adobe','ps.png','#58C4F6'],['Illustrator','Adobe','ai.png','#FFA94D'],['After Effects','Adobe','ae.png','#B9A2FF'],['Premiere Pro','Adobe','pr.png','#D59BFF'],['Lightroom','Adobe','lr.png','#7CC8F5'],['Motion Studio','Proyecto propio','ms.ico','#D9DEE8'],['Job Hunter','Proyecto propio','jh.ico','#A79BFF']]},
+ documentos:{name:'Documentos',cls:'d',items:[['Hoja de vida en español','PDF, 11 de noviembre','hv_es.png'],['Hoja de vida en inglés','PDF, 11 de noviembre','hv_en.png'],['Diploma de Ingeniería de Sistemas','PDF, Personales','dip.png'],['Acta de grado profesional','PDF, Personales','acta.png'],['RUT','PDF, Personales','rut.png'],['Antecedentes, Procuraduría','PDF, Personales','proc.png']]}
+};
+const $=q=>document.querySelector(q),src=f=>'assets/'+f,card=$('#card'),full=$('#full'),stage=$('#stage'),front=$('#front');
+let sec='juegos',sel={juegos:0,trabajo:0,documentos:0},find='';
+const main=s=>s==='juegos'?'Jugar':'Abrir';
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)}
+$('#mini').innerHTML=Object.entries(S).map(([k,s])=>`<div class="zone" data-s="${k}">${s.items.slice(0,k==='documentos'?3:k==='juegos'?5:6).map(i=>`<img class="${s.cls}" src="${src(i[2])}" alt="">`).join('')}</div>`).join('');
+const tabs=()=>Object.entries(S).map(([k,s])=>`<button class="tab" data-s="${k}" role="tab" aria-selected="${k===sec&&!find}">${s.name}</button>`).join('');
+const acts=k=>`<div class="row"><button class="act main" data-a="open">${main(k)}</button>${k==='documentos'?'<button class="act" data-a="copy">Copiar</button>':''}`;
+const tiles=(k,list)=>`<div class="rail ${k}">${list.map(([i,n])=>`<button class="t ${n===sel[k]?'on':''}" data-n="${n}" data-k="${k}" aria-label="${i[0]}"><img src="${src(i[2])}" alt=""></button>`).join('')}</div>`;
+const all=k=>S[k].items.map((i,n)=>[i,n]);
+function drawCard(){const i=S[sec].items[sel[sec]];document.documentElement.style.setProperty('--accent',i[3]||'#EDE9DF');
+ full.innerHTML=`<div><nav role="tablist">${tabs()}</nav><h2>${i[0]}</h2><p>${i[1]}</p>${acts(sec)}</div></div>${tiles(sec,all(sec))}<button class="act" data-a="stage" style="align-self:center" aria-label="Abrir la biblioteca">Ver todo</button>`}
+function drawStage(keep){const norm=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ let list=all(sec);
+ if(find){for(const k in S){const l=all(k).filter(([i])=>norm(i[0]+' '+i[1]).includes(norm(find)));if(l.length){sec=k;list=l;if(!l.some(x=>x[1]===sel[k]))sel[k]=l[0][1];break}list=[]}}
+ const i=S[sec].items[sel[sec]];document.documentElement.style.setProperty('--accent',i[3]||'#EDE9DF');
+ $('#hero').style.background=sec==='juegos'?`url(${src(sel.juegos===0?'g_er_hero.jpg':i[2])}) center 20%/cover`:sec==='trabajo'?`radial-gradient(60% 90% at 78% 35%,color-mix(in srgb,${i[3]} 34%,var(--ink)),var(--ink))`:'#171B26';
+ $('#sheet').style.display=sec==='documentos'&&list.length?'block':'none';$('#sheet').src=src(i[2]);
+ $('#big').style.display=sec==='trabajo'&&list.length?'block':'none';$('#big').src=src(i[2]);
+ const body=list.length?`<div id="info"><h2>${i[0]}</h2><p>${i[1]}</p>${acts(sec)}${sec==='documentos'?'<button class="act" data-a="show">Mostrar en carpeta</button>':''}</div></div>${tiles(sec,list)}`:`<div id="info"><h2>Nada coincide con «${find.replace(/</g,'&lt;')}»</h2><p>Prueba con otra palabra.</p></div>`;
+ if(!keep)front.innerHTML=`<header>${tabs()}<input placeholder="Buscar en todo" aria-label="Buscar en todo" value="${find}"></header><div id="body" style="display:contents"></div>`;
+ $('#body').innerHTML=body;}
+let timer;const set=(o)=>{clearTimeout(timer);timer=setTimeout(()=>card.classList.toggle('open',o),o?90:320)};
+document.querySelectorAll('.zone').forEach(z=>z.onmouseenter=()=>{if(!card.classList.contains('open')){sec=z.dataset.s;drawCard()}});
+card.onmouseenter=()=>set(true);card.onmouseleave=()=>set(false);
+full.onmouseover=e=>{const t=e.target.closest('.t');if(t&&+t.dataset.n!==sel[sec]){sel[sec]=+t.dataset.n;drawCard()}};
+document.onclick=e=>{const b=e.target.closest('button');if(!b){if(!stage.contains(e.target))stage.classList.remove('open');return}
+ const inS=stage.contains(b),i=S[sec].items[sel[sec]];
+ if(b.dataset.s){sec=b.dataset.s;find='';inS?drawStage():drawCard()}
+ else if(b.dataset.n){sel[b.dataset.k]=+b.dataset.n;inS?drawStage(true):toast('Se abriría '+i[0])}
+ else if(b.dataset.a==='stage')openStage();
+ else toast({open:'Se abriría ',copy:'Copiado, listo para pegar: ',show:'Se mostraría en su carpeta: '}[b.dataset.a]+i[0])};
+document.oninput=e=>{find=e.target.value;drawStage(true)};
+function openStage(){find='';drawStage();stage.classList.add('open')}
+document.onkeydown=e=>{if(e.key==='Escape')stage.classList.remove('open');if(e.ctrlKey&&e.altKey&&e.code==='KeyG'){e.preventDefault();stage.classList.contains('open')?stage.classList.remove('open'):openStage()}
+ if(stage.classList.contains('open')&&document.activeElement.tagName!=='INPUT'&&/^Arrow(Left|Right)$/.test(e.key)){sel[sec]=Math.max(0,Math.min(S[sec].items.length-1,sel[sec]+(e.key==='ArrowRight'?1:-1)));drawStage(true)}};
+$('#mini').style.width='100%';const w=[...document.querySelectorAll('.zone')].reduce((a,z)=>a+z.scrollWidth,0);
+drawCard();
+const h=location.hash.slice(1).split('-');// boceto.html#card-documentos | #stage-trabajo
+addEventListener('load',()=>{card.style.setProperty('--w',[...document.querySelectorAll('.zone')].reduce((a,z)=>a+z.offsetWidth,0)+60+26+'px');
+ if(S[h[1]])sec=h[1];if(h[0]==='card'){drawCard();card.classList.add('open')}if(h[0]==='stage')openStage()});
+</script></body></html>
