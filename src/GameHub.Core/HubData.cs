@@ -19,6 +19,24 @@ public sealed class HubSettings
     public bool Animations { get; set; } = true;
     /// <summary>"#RRGGBB", or null to take the accent from each game's artwork.</summary>
     public string? FixedAccent { get; set; }
+    /// <summary>Folder of shortcuts shown in "Trabajo".</summary>
+    public string? WorkFolder { get; set; }
+    /// <summary>Folders shown in "Documentos"; their order is the group order.</summary>
+    public List<DocumentFolder> DocumentFolders { get; set; } = [];
+}
+
+public sealed class DocumentFolder
+{
+    public required string Name { get; set; }
+    public required string Path { get; set; }
+}
+
+/// <summary>User corrections layered over a shelf item.</summary>
+public sealed class ShelfOverride
+{
+    public string? Title { get; set; }
+    public bool Pinned { get; set; }
+    public bool Hidden { get; set; }
 }
 
 /// <summary>User corrections layered over a detected game. Null means "keep what was detected".</summary>
@@ -56,10 +74,17 @@ public sealed class HubData
     public Dictionary<string, GameOverride> Overrides { get; set; } = [];
     public List<ManualGame> ManualGames { get; set; } = [];
     public Dictionary<string, TrackedTime> Tracked { get; set; } = [];
+    public Dictionary<string, ShelfOverride> Shelf { get; set; } = [];
 
     public GameOverride OverrideFor(string id)
     {
         if (!Overrides.TryGetValue(id, out var value)) Overrides[id] = value = new GameOverride();
+        return value;
+    }
+
+    public ShelfOverride ShelfOverrideFor(string id)
+    {
+        if (!Shelf.TryGetValue(id, out var value)) Shelf[id] = value = new ShelfOverride();
         return value;
     }
 }

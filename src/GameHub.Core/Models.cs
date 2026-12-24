@@ -77,3 +77,26 @@ public interface IGameDetector
 }
 
 public sealed record ScanResult(IReadOnlyList<DetectedGame> Games, IReadOnlyList<string> Errors);
+
+public enum ShelfSection { Work, Documents }
+
+/// <summary>A work app or a document shown on the shelf.</summary>
+public sealed record ShelfItem
+{
+    /// <summary>Stable across scans: "work:&lt;lowercase path&gt;" or "doc:&lt;lowercase path&gt;".</summary>
+    public required string Id { get; init; }
+    public required string Title { get; init; }
+    public required ShelfSection Section { get; init; }
+    /// <summary>The file to open.</summary>
+    public required string Path { get; init; }
+    public string? Group { get; init; }
+    /// <summary>File from which an icon can be extracted.</summary>
+    public string? IconSource { get; init; }
+    public DateTimeOffset Modified { get; init; }
+    public bool Pinned { get; init; }
+    public bool Hidden { get; init; }
+    /// <summary>A .lnk whose target no longer exists.</summary>
+    public bool Missing { get; init; }
+}
+
+public sealed record ShelfScanResult(IReadOnlyList<ShelfItem> Items, IReadOnlyList<string> Errors);
