@@ -114,6 +114,8 @@ public static class Menus
         }
         menu.Line();
         menu.Item("Cambiar nombre…", () => Ask.Text(desk, "Cambiar nombre", "Nombre de la pestaña", section.Name, "Guardar", name => hub.EditLayout(_ => section.Name = name)));
+        var signs = menu.Item("Icono de la pestaña");
+        foreach (var (id, name, data) in Signs.All) signs.Item(name, () => hub.EditLayout(_ => section.Icon = id), ticked: Signs.IdFor(section) == id, sign: data);
         menu.Item("Mover antes", () => hub.EditLayout(s => Step(s, section, -1)));
         menu.Item("Mover después", () => hub.EditLayout(s => Step(s, section, 1)));
         var alone = section.DockId != "main";

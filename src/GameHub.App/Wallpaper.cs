@@ -170,13 +170,19 @@ public static class Wallpaper
         return Math.Clamp(v, 0, size - 1);
     }
 
+    /// <summary>Changes when another wallpaper takes the place of the current one.</summary>
+    public static nint Source() => FindEngine(GetSystemMetrics(0), GetSystemMetrics(1));
+
     private static nint FindEngine(int width, int height)
     {
         nint found = 0;
+        var name = new System.Text.StringBuilder(64);
         EnumWindows((top, _) =>
         {
-            for (nint child = 0; (child = Native.FindWindowEx(top, child, "WPEDesktopDX11Window", null)) != 0;)
-                if (GetWindowRect(child, out var r) && r.Left <= 0 && r.Top <= 0 && r.Right >= width && r.Bottom >= height) found = child;
+            // Scenes, videos and web pages are drawn by windows of different classes; all of them start alike.
+            for (nint child = 0; (child = Native.FindWindowEx(top, child, null, null)) != 0;)
+                if (GetClassName(child, name.Clear(), name.Capacity) > 3 && name.ToString().StartsWith("WPE", StringComparison.Ordinal) && IsWindowVisible(child)
+                    && GetWindowRect(child, out var r) && r.Left <= 0 && r.Top <= 0 && r.Right >= width && r.Bottom >= height) found = child;
             return found == 0;
         }, 0);
         return found;
@@ -244,6 +250,8 @@ public static class Wallpaper
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Box box);
     [DllImport("user32.dll")] private static extern bool PrintWindow(nint window, nint dc, uint flags);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, System.Text.StringBuilder name, int size);
     [DllImport("user32.dll")] private static extern int GetSysColor(int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SystemParametersInfo(int action, int size, System.Text.StringBuilder text, int flags);
     [DllImport("user32.dll")] private static extern nint GetDC(nint window);

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -26,7 +25,8 @@ public sealed class Desk : IDisposable
     private readonly DispatcherTimer _wallpaper = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(6) };
     private ContextMenu? _menu;
     private Personalize? _panel;
-    private int _tries;
+    private int _tries, _beats;
+    private nint _source;
 
     public Desk(Hub hub)
     {
@@ -39,16 +39,28 @@ public sealed class Desk : IDisposable
         const uint keys = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT;
         LibraryKeyWorks = Native.RegisterHotKey(_marker.Handle, LibraryKey, keys, 'G');
         SearchKeyWorks = Native.RegisterHotKey(_marker.Handle, SearchKey, keys, 0x20);
-        _onForeground = (_, _, window, _, _, _, _) => OnForeground(window);
+        _onForeground = (_, _, _, _, _, _, _) => FollowDesktop();
         _hook = Native.SetWinEventHook(EventForeground, EventForeground, 0, _onForeground, 0, 0, 0);
         // Windows does not always announce "show desktop", so also look now and then.
-        _watch.Tick += (_, _) => FollowDesktop();
+        _watch.Tick += (_, _) =>
+        {
+            FollowDesktop();
+            if (++_beats % 10 != 0) return;
+            var source = Wallpaper.Source();
+            if (source == _source) return;
+            // Another wallpaper: it needs a moment to draw its first picture.
+            _source = source;
+            _tries = 13;
+            _wallpaper.Stop();
+            _wallpaper.Start();
+            RetakeAll();
+        };
         _tidy.Tick += (_, _) => { _tidy.Stop(); GC.Collect(2, GCCollectionMode.Aggressive, true, true); };
         // At sign-in the bars are ready before Wallpaper Engine draws anything.
         _wallpaper.Tick += (_, _) =>
         {
-            if (++_tries > 15 || _docks.Values.All(d => d.SeesLiveWallpaper)) { _wallpaper.Stop(); return; }
-            foreach (var dock in _docks.Values) dock.Retake();
+            if (++_tries > 15) { _wallpaper.Stop(); return; }
+            if (_tries >= 14 || !_docks.Values.All(d => d.SeesLiveWallpaper)) RetakeAll();
         };
     }
 
@@ -67,6 +79,11 @@ public sealed class Desk : IDisposable
         _pulse.Beat();
         _watch.Start();
         _wallpaper.Start();
+    }
+
+    private void RetakeAll()
+    {
+        foreach (var dock in _docks.Values) dock.Retake();
     }
 
     private void Sync()
@@ -100,7 +117,12 @@ public sealed class Desk : IDisposable
     {
         if (_menu is not null) _menu.IsOpen = false;
         _menu = menu;
-        menu.Closed += (_, _) => { if (_menu == menu) _menu = null; };
+        // The bars never take the focus, so Windows does not say when the user clicks on another program.
+        // Taking it for the menu would close the menu; looking at the button while it is open is enough.
+        var presses = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
+        presses.Tick += (_, _) => { if (Native.PressedElsewhere()) menu.IsOpen = false; };
+        menu.Opened += (_, _) => { Native.PressedElsewhere(); presses.Start(); }; // The first look forgets older clicks.
+        menu.Closed += (_, _) => { presses.Stop(); if (_menu == menu) _menu = null; };
     }
 
     /// <summary>Hands memory back a moment after the last thing was closed.</summary>
@@ -108,13 +130,6 @@ public sealed class Desk : IDisposable
     {
         _tidy.Stop();
         _tidy.Start();
-    }
-
-    private void OnForeground(nint window)
-    {
-        GetWindowThreadProcessId(window, out var process);
-        if (process != Environment.ProcessId && _menu is not null) _menu.IsOpen = false;
-        FollowDesktop();
     }
 
     /// <summary>
@@ -178,6 +193,4 @@ public sealed class Desk : IDisposable
         _watch.Stop();
         _marker.Dispose();
     }
-
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int process);
 }

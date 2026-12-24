@@ -178,7 +178,23 @@ public sealed class Personalize : GlassDialog
     private void Bar()
     {
         WhichBar();
-        Head("Qué se ve en reposo", Bound.Shape switch { DockShape.Line => "Con la forma de línea no se muestra nada.", DockShape.Drop => "En la gota cabe solo el primero.", _ => null });
+        if (Bound.Id != "main" && _hub.Section(Bound.Id) is { } own)
+        {
+            Head("Cómo se presenta");
+            _content.Children.Add(Row([("Icono", SignLook.Icon), ("Nombre", SignLook.Name), ("Ambos", SignLook.Both), ("Nada", SignLook.None)], Bound.Sign, v => Change(_ => Bound.Sign = v), "Cómo se presenta"));
+            var signs = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+            foreach (var (id, name, data) in Signs.All)
+            {
+                var chosen = Signs.IdFor(own) == id;
+                var sign = Ui.IconPress(data, name, () => { _hub.EditLayout(_ => own.Icon = id); Build(); }, 46, 25);
+                Ui.SetRound(sign, new CornerRadius(14));
+                sign.Margin = new Thickness(0, 0, 8, 8);
+                sign.Paint(BackgroundProperty, chosen ? "GlassInk" : "GlassFill").Paint(ForegroundProperty, chosen ? "GlassOnInk" : "GlassInk");
+                signs.Children.Add(sign);
+            }
+            _content.Children.Add(signs);
+        }
+        Head(Bound.Id == "main" ? "Qué se ve en reposo" : "Qué más se ve en reposo", Bound.Shape switch { DockShape.Line => "Con la forma de línea no se muestra nada.", DockShape.Drop => "En la gota cabe solo el primero.", _ => null });
         var on = Bound.Widgets;
         foreach (var (kind, name) in Widgets.All.OrderBy(w => on.Contains(w.Kind) ? on.IndexOf(w.Kind) : 100))
         {
@@ -264,8 +280,28 @@ public sealed class Personalize : GlassDialog
     {
         var look = _hub.Settings.Glass;
         Head("Estilo");
-        _content.Children.Add(Row([("Claro", "claro"), ("Niebla", "niebla"), ("Humo", "humo"), ("Sólido", "solido")], look.Style, v => Change(s => s.Glass.Apply(v), rebuild: true), "Estilo"));
-        Head("Color", look.Color == GlassColor.Wallpaper ? "Toma el tono de tu fondo de pantalla." : null);
+        _content.Children.Add(Row([("Claro", "claro"), ("Prisma", "prisma"), ("Niebla", "niebla"), ("Humo", "humo"), ("Sólido", "solido")], look.Style, v => Change(s => s.Glass.Apply(v), rebuild: true), "Estilo", 13.5));
+        var about = Ui.Words(look.Style switch
+        {
+            "claro" => "Vidrio limpio: se ve tu fondo tal cual, también si se mueve, y el borde lo curva.",
+            "prisma" => "Como una lente gruesa: el borde dobla mucho y separa los colores.",
+            "niebla" => "Vidrio esmerilado: blanquecino y difuso.",
+            "humo" => "Vidrio oscuro que deja entrever el fondo.",
+            _ => "Un color liso, sin transparencia.",
+        }, 13.5, "GlassSoft");
+        about.Margin = new Thickness(2, 8, 0, 0);
+        _content.Children.Add(about);
+        Range("Transparencia", 100 - look.Tint, 0, 100, " %", v => Change(s => s.Glass.Tint = 100 - v));
+        Range("Brillo", look.Bright, 0, 100, " %", v => Change(s => s.Glass.Bright = v));
+        Range("Desenfoque", look.Blur, 0, 40, " px", v => Change(s => s.Glass.Blur = v));
+        Range("Curvatura del borde", look.Refraction, 0, 100, " %", v => Change(s => s.Glass.Refraction = v));
+        Range("Arcoíris del borde", look.Prism, 0, 100, " %", v => Change(s => s.Glass.Prism = v));
+        Range("Luz del borde", look.Rim, 0, 120, " %", v => Change(s => s.Glass.Rim = v));
+        Range("Sombra", look.Shadow, 0, 100, " %", v => Change(s => s.Glass.Shadow = v));
+        Range("Redondez", look.Round, 20, 100, " %", v => Change(s => s.Glass.Round = v));
+        Head("Movimiento", _hub.Settings.Animations ? null : "Las animaciones están apagadas en Uso.");
+        _content.Children.Add(Row([("Sereno", GlassMotion.Calm), ("Líquido", GlassMotion.Liquid), ("Elástico", GlassMotion.Elastic)], look.Motion, v => Change(s => s.Glass.Motion = v), "Movimiento"));
+        Head("Color", look.Tint < 10 ? "Se nota al bajar la transparencia." : look.Color == GlassColor.Wallpaper ? "Toma el tono de tu fondo de pantalla." : null);
         _content.Children.Add(Row([("Del fondo", GlassColor.Wallpaper), ("Neutro", GlassColor.Neutral), ("Propio", GlassColor.Custom)], look.Color, v => Change(s => s.Glass.Color = v, rebuild: true), "Color"));
         if (look.Color == GlassColor.Custom)
         {
@@ -288,16 +324,13 @@ public sealed class Personalize : GlassDialog
             };
             _content.Children.Add(box);
         }
-        Range("Tinte", look.Tint, 0, 100, " %", v => Change(s => s.Glass.Tint = v));
-        Range("Desenfoque", look.Blur, 0, 40, " px", v => Change(s => s.Glass.Blur = v));
-        Range("Refracción", look.Refraction, 0, 80, " %", v => Change(s => s.Glass.Refraction = v));
-        Range("Luz del borde", look.Rim, 0, 120, " %", v => Change(s => s.Glass.Rim = v));
-        Range("Redondez", look.Round, 20, 100, " %", v => Change(s => s.Glass.Round = v));
     }
 
     private void Sections()
     {
         Head("Tus pestañas", "Ocúltalas, ordénalas o dale a cualquiera su propia barra.");
+        _content.Children.Add(Row([("Nombres", SignLook.Name), ("Iconos", SignLook.Icon), ("Ambos", SignLook.Both)], _hub.Settings.TabLook, v => Change(s => s.TabLook = v), "Pestañas con"));
+        _content.Children.Add(new Border { Height = 14 });
         foreach (var section in _hub.Settings.Sections.ToList())
         {
             var box = new TextBox { Text = section.Name, Style = Ui.Look("GlassBox") };

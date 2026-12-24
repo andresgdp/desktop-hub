@@ -26,6 +26,7 @@ public sealed class HubSettings
     /// <summary>Size of the open tray: tiles along the edge and lines of them.</summary>
     public int Columns { get; set; } = 9;
     public int Rows { get; set; } = 2;
+    public SignLook TabLook { get; set; } = SignLook.Name;
     /// <summary>Look for a cover on the internet when a game has none.</summary>
     public bool AutoCovers { get; set; } = true;
     /// <summary>Set once the default sections exist, so removing one is remembered.</summary>

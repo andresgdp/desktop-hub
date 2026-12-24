@@ -236,7 +236,13 @@ public static class Widgets
         };
     }
 
-    public static Path Glyph(string data, Brush ink, double size = 18) => Draw(data, ink, size);
+    /// <param name="line">Width of the stroke on screen. Zero lets it grow with the drawing.</param>
+    public static Path Glyph(string data, Brush ink, double size = 18, double line = 0)
+    {
+        var path = Draw(data, ink, size);
+        if (line > 0) path.StrokeThickness = line * 24 / size;
+        return path;
+    }
 
     private static Path Sky(WeatherKind kind, bool day, Brush ink, double size)
     {

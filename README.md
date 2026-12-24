@@ -16,13 +16,13 @@ Un escritorio de Windows sin iconos. En reposo solo hay una barra de cristal que
 
 Quitar algo de la barra nunca borra el archivo.
 
-En **Personalizar** se cambian el lugar (12 posiciones), el tamaño y la forma; los widgets (hora en siete estilos, fecha, clima, luna, saludo, música y memoria); el cristal (estilo, color, tinte, desenfoque, refracción, luz y redondez), y las pestañas. Cualquier pestaña puede tener su propia barra.
+En **Personalizar** se cambian el lugar (12 posiciones), el tamaño y la forma; los widgets (hora en siete estilos, fecha, clima, luna, saludo, música y memoria); el cristal (cinco estilos: claro, prisma, niebla, humo y sólido; transparencia, brillo, desenfoque, curvatura, arcoíris, luz, sombra, redondez, movimiento y color), y las pestañas, con nombre, icono o ambos. Cualquier pestaña puede tener su propia barra, que en reposo muestra su icono, su nombre, los dos o nada.
 
 En la biblioteca de juegos: flechas, rueda o cruceta para moverse; `Enter` o A para jugar; escribir para buscar; Y, LB/RB y B para favorito, pestaña y cerrar.
 
 ## Recursos
 
-El cristal usa una imagen fija del fondo y solo se dibuja mientras algo se mueve. En reposo no hay animaciones: un aviso por minuto para el reloj y una comprobación ligera de qué hay en primer plano. Con un fondo animado, la imagen se renueva al abrir la barra o cada diez minutos.
+El centro del cristal claro es transparente de verdad: se ve el fondo tal cual, aunque se mueva. El borde curva una imagen fija del fondo y solo se dibuja mientras algo se mueve. En reposo no hay animaciones: un aviso por minuto para el reloj y una comprobación ligera de qué hay en primer plano. Con un fondo animado, la imagen se renueva al abrir la barra o cada tres minutos.
 
 ## Estructura
 

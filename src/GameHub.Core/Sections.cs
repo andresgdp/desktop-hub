@@ -8,6 +8,10 @@ public enum DockShape { Bar, Drop, Line }
 public enum WidgetKind { Clock, Date, Weather, Moon, Greeting, Music, Memory }
 public enum ClockStyle { Light, Bold, Stacked, Words, Analog, Classic, Dots }
 public enum GlassColor { Wallpaper, Neutral, Custom }
+/// <summary>How the glass moves: without rebound, flowing, or springy.</summary>
+public enum GlassMotion { Calm, Liquid, Elastic }
+/// <summary>How a bar or a tab says what it holds.</summary>
+public enum SignLook { Icon, Name, Both, None }
 
 /// <summary>A section the user defines: games, or the items of some folders plus others added by hand.</summary>
 public sealed class HubSection
@@ -19,6 +23,8 @@ public sealed class HubSection
     public bool ShowFolders { get; set; }
     /// <summary>Names under the icons. Null lets the bar decide.</summary>
     public bool? ShowNames { get; set; }
+    /// <summary>Name of the drawing that stands for the section. Null takes the one that suits its name.</summary>
+    public string? Icon { get; set; }
     /// <summary>Paths added by hand, in the user's order.</summary>
     public List<string> Items { get; set; } = [];
     public bool Visible { get; set; } = true;
@@ -35,15 +41,25 @@ public sealed class DockConfig
     public double Gap { get; set; } = 26;
     public DockShape Shape { get; set; } = DockShape.Bar;
     public List<WidgetKind> Widgets { get; set; } = [WidgetKind.Clock];
+    /// <summary>What a bar with its own section shows at rest, before its widgets.</summary>
+    public SignLook Sign { get; set; } = SignLook.Icon;
 }
 
 public sealed class GlassConfig
 {
     public string Style { get; set; } = "claro";
-    public double Blur { get; set; } = 3;
-    public double Refraction { get; set; } = 46;
-    public double Tint { get; set; } = 12;
-    public double Rim { get; set; } = 75;
+    /// <summary>Below a few pixels the pane is truly see-through; above, it frosts what lies behind.</summary>
+    public double Blur { get; set; }
+    public double Refraction { get; set; } = 55;
+    /// <summary>How much of the colour covers the wallpaper: 0 is clear glass, 100 is opaque.</summary>
+    public double Tint { get; set; } = 4;
+    public double Rim { get; set; } = 80;
+    /// <summary>White veil that lightens the pane.</summary>
+    public double Bright { get; set; } = 10;
+    /// <summary>How far the edge splits the light into colours.</summary>
+    public double Prism { get; set; } = 35;
+    public double Shadow { get; set; } = 35;
+    public GlassMotion Motion { get; set; } = GlassMotion.Liquid;
     public double Round { get; set; } = 100;
     public GlassColor Color { get; set; }
     public string Custom { get; set; } = "#7FA7D9";
@@ -51,17 +67,19 @@ public sealed class GlassConfig
     /// <summary>Loads the values of a preset. An unknown name changes nothing.</summary>
     public void Apply(string style)
     {
-        (double, double, double, double)? preset = style switch
+        double[]? preset = style switch
         {
-            "claro" => (3, 46, 12, 75),
-            "niebla" => (26, 30, 24, 55),
-            "humo" => (14, 34, 62, 60),
-            "solido" => (40, 0, 94, 25),
+            // Blur, refraction, tint, rim, brightness, prism, shadow.
+            "claro" => [0, 55, 4, 80, 10, 35, 35],
+            "prisma" => [0, 80, 0, 115, 4, 100, 25],
+            "niebla" => [28, 30, 0, 60, 50, 15, 30],
+            "humo" => [8, 40, 50, 65, 0, 25, 50],
+            "solido" => [40, 0, 96, 25, 0, 0, 40],
             _ => null,
         };
-        if (preset is not { } p) return;
+        if (preset is null) return;
         Style = style;
-        (Blur, Refraction, Tint, Rim) = p;
+        (Blur, Refraction, Tint, Rim, Bright, Prism, Shadow) = (preset[0], preset[1], preset[2], preset[3], preset[4], preset[5], preset[6]);
     }
 }
 

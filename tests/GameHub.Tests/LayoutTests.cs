@@ -65,7 +65,7 @@ public class LayoutTests
         var l = loaded.Settings;
         Assert.Equal([WidgetKind.Clock, WidgetKind.Moon], l.Docks[0].Widgets);
         Assert.Empty(l.Docks[1].Widgets);
-        Assert.Equal(("humo", 14d, 62d), (l.Glass.Style, l.Glass.Blur, l.Glass.Tint));
+        Assert.Equal(("humo", 8d, 50d, 25d), (l.Glass.Style, l.Glass.Blur, l.Glass.Tint, l.Glass.Prism));
         Assert.Equal((ClockStyle.Words, "Cali", true, true), (l.Clock.Style, l.Weather.City!.Name, l.OpenOnClick, l.SettledLayout));
         Assert.Equal("games", Assert.Single(l.Sections).DockId);
         Assert.True(loaded.Items["item:x"].Pinned);
@@ -77,7 +77,7 @@ public class LayoutTests
         var glass = new GlassConfig { Round = 40 };
         glass.Apply("solido");
         glass.Apply("nada");
-        Assert.Equal(("solido", 40d, 0d, 94d, 25d, 40d), (glass.Style, glass.Blur, glass.Refraction, glass.Tint, glass.Rim, glass.Round));
+        Assert.Equal(("solido", 40d, 0d, 96d, 25d, 40d), (glass.Style, glass.Blur, glass.Refraction, glass.Tint, glass.Rim, glass.Round));
     }
 
     [Fact]

@@ -58,6 +58,20 @@ internal static class Native
         return Math.Clamp(rate, 60, 240);
     }
 
+    private struct Point2 { public int X, Y; }
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point2 point);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point2 point);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int process);
+
+    /// <summary>True when a mouse button is, or has just been, pressed over a window of another program.</summary>
+    public static bool PressedElsewhere()
+    {
+        if (((GetAsyncKeyState(1) | GetAsyncKeyState(2)) & 0x8001) == 0 || !GetCursorPos(out var at)) return false;
+        GetWindowThreadProcessId(WindowFromPoint(at), out var process);
+        return process != Environment.ProcessId;
+    }
+
     /// <summary>True when the window that holds the desktop icons is in front of <paramref name="hwnd"/>.</summary>
     public static bool DesktopCovers(nint hwnd)
     {

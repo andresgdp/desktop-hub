@@ -21,12 +21,13 @@ internal sealed class GlassEffect : ShaderEffect
     private static readonly PixelShader Code = Load();
     public static readonly DependencyProperty WallProperty = RegisterPixelShaderSamplerProperty("Wall", typeof(GlassEffect), 0);
     public static readonly DependencyProperty SpaceProperty = Constant("Space", 0), AProperty = Constant("A", 1), BProperty = Constant("B", 2),
-        LookProperty = Constant("Look", 3), LightProperty = Constant("Light", 4), LightColorProperty = Constant("LightColor", 5), TintProperty = Constant("Tint", 6);
+        LookProperty = Constant("Look", 3), LightProperty = Constant("Light", 4), LightColorProperty = Constant("LightColor", 5), TintProperty = Constant("Tint", 6),
+        MatterProperty = Constant("Matter", 7), PointerProperty = Constant("Pointer", 8);
 
     public GlassEffect()
     {
         PixelShader = Code;
-        foreach (var p in new[] { WallProperty, SpaceProperty, AProperty, BProperty, LookProperty, LightProperty, LightColorProperty, TintProperty })
+        foreach (var p in new[] { WallProperty, SpaceProperty, AProperty, BProperty, LookProperty, LightProperty, LightColorProperty, TintProperty, MatterProperty, PointerProperty })
             UpdateShaderValue(p);
     }
 
@@ -51,7 +52,10 @@ public sealed class Glass : FrameworkElement
     public const double Margin_ = 64;
     private readonly GlassEffect _effect = new();
     private readonly Rectangle _pane = new() { Fill = Brushes.Black };
-    private readonly double[] _now = new double[10], _speed = new double[10], _goal = new double[10];
+    // Both shapes, and then the light that follows the pointer.
+    private const int Shapes = 10, Values = 13;
+    private readonly double[] _now = new double[Values], _speed = new double[Values], _goal = new double[Values];
+    private double _flow;
     private readonly Stopwatch _clock = new();
     private double _last;
     private bool _moving, _placed;
@@ -82,12 +86,16 @@ public sealed class Glass : FrameworkElement
         }
         _refraction = look.Refraction;
         _rim = look.Rim / 100;
-        _effect.SetValue(GlassEffect.LightProperty, new Point4D(light.X, light.Y, look.Tint / 100, 0));
+        _motion = look.Motion;
+        var clear = Math.Clamp(1 - (look.Blur - 1) / 5, 0, 1);
+        _effect.SetValue(GlassEffect.MatterProperty, new Point4D(look.Bright / 100 * 0.4, look.Prism / 100, look.Shadow / 100 * 0.7, 0));
+        _effect.SetValue(GlassEffect.LightProperty, new Point4D(light.X, light.Y, look.Tint / 100, clear));
         _effect.SetValue(GlassEffect.LightColorProperty, Vector(lightColor));
         _effect.SetValue(GlassEffect.TintProperty, Vector(tint));
         Draw();
     }
 
+    private GlassMotion _motion;
     private double _refraction, _rim;
     private Size _size;
     private static Point4D Vector(Color c) => new(c.R / 255.0, c.G / 255.0, c.B / 255.0, 1);
@@ -101,11 +109,44 @@ public sealed class Glass : FrameworkElement
             _placed = true;
             goal.CopyTo(_now, 0);
             Array.Clear(_speed);
+            _flow = 0;
             Stop();
             Draw();
             Settled?.Invoke();
             return;
         }
+        Run();
+    }
+
+    /// <summary>The glint under the pointer. It trails behind a little, like light inside a drop.</summary>
+    public void Shine(Point? at)
+    {
+        if (!Animations) return;
+        if (at is { } p)
+        {
+            // Coming from outside, it starts where the pointer is.
+            if (_goal[12] == 0 && _now[12] < 5) (_now[10], _now[11]) = (p.X, p.Y);
+            (_goal[10], _goal[11], _goal[12]) = (p.X, p.Y, 100);
+        }
+        else if (_goal[12] == 0) return;
+        else _goal[12] = 0;
+        Run();
+    }
+
+    /// <summary>Stiffness and damping of one value. Position and size of one axis share them, or the fixed edge would shake.</summary>
+    private (double K, double C) Spring(int i)
+    {
+        if (i >= Shapes) return (150, 24);
+        var (k, c) = _motion switch { GlassMotion.Calm => (190.0, 27.5), GlassMotion.Elastic => (270.0, 17.0), _ => (235.0, 21.5) };
+        var part = i % 5;
+        // It spreads sideways first and fills upwards after; the second half is pulled along by the first.
+        var haste = part is 0 or 2 ? 1.25 : part is 1 or 3 ? 0.9 : 1;
+        if (i >= 5) haste *= 0.78;
+        return (k * haste, c * Math.Sqrt(haste));
+    }
+
+    private void Run()
+    {
         if (_moving) return;
         _moving = true;
         _clock.Restart();
@@ -127,16 +168,22 @@ public sealed class Glass : FrameworkElement
         if (step <= 0) return;
         _last = time;
         var busy = false;
+        double speed = 0;
         for (var i = 0; i < _now.Length; i++)
         {
+            var (k, c) = Spring(i);
             for (var half = 0; half < 2; half++)
             {
-                _speed[i] += ((_goal[i] - _now[i]) * 260 - _speed[i] * 26) * step / 2;
+                _speed[i] += ((_goal[i] - _now[i]) * k - _speed[i] * c) * step / 2;
                 _now[i] += _speed[i] * step / 2;
             }
             if (Math.Abs(_goal[i] - _now[i]) > 0.08 || Math.Abs(_speed[i]) > 0.5) busy = true;
             else (_now[i], _speed[i]) = (_goal[i], 0);
+            if (i < Shapes) speed = Math.Max(speed, Math.Abs(_speed[i]));
         }
+        // While it moves, the join between both halves is thicker, and it thins until it breaks.
+        _flow += (Math.Min(1, speed / 700) - _flow) * Math.Min(1, step * 14);
+        if (!busy) _flow = 0;
         Draw();
         if (busy) return;
         Stop();
@@ -145,9 +192,10 @@ public sealed class Glass : FrameworkElement
 
     private void Draw()
     {
-        _effect.SetValue(GlassEffect.SpaceProperty, new Point4D(Math.Max(1, _size.Width), Math.Max(1, _size.Height), Margin_, 25));
+        _effect.SetValue(GlassEffect.SpaceProperty, new Point4D(Math.Max(1, _size.Width), Math.Max(1, _size.Height), Margin_, 22 + (_motion == GlassMotion.Calm ? 15 : 46) * _flow));
         _effect.SetValue(GlassEffect.AProperty, new Point4D(_now[0], _now[1], Math.Max(0, _now[2]), Math.Max(0, _now[3])));
         _effect.SetValue(GlassEffect.BProperty, new Point4D(_now[5], _now[6], Math.Max(0, _now[7]), Math.Max(0, _now[8])));
         _effect.SetValue(GlassEffect.LookProperty, new Point4D(Math.Max(0, _now[4]), Math.Max(0, _now[9]), _refraction, _rim));
+        _effect.SetValue(GlassEffect.PointerProperty, new Point4D(_now[10], _now[11], Math.Max(0, _now[12]) / 100, 0));
     }
 }

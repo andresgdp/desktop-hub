@@ -73,8 +73,13 @@ public sealed class DockWindow : Window
         Content = _root;
         AutomationProperties.SetName(_box, "Buscar en todo");
 
-        MouseMove += (_, e) => Follow(InZone(e.GetPosition(_root)));
-        MouseLeave += (_, _) => Follow(false);
+        MouseMove += (_, e) =>
+        {
+            var at = e.GetPosition(_root);
+            Follow(InZone(at));
+            _glass.Shine(at);
+        };
+        MouseLeave += (_, _) => { Follow(false); _glass.Shine(null); };
         _hover.Tick += (_, _) => { _hover.Stop(); if (_held == 0 && !_searching && !_dragging) SetOpen(_wanted); };
         _after.Tick += (_, _) => Settle();
         _message.Tick += (_, _) => { _message.Stop(); Describe(); };
@@ -281,10 +286,11 @@ public sealed class DockWindow : Window
         var behind = _shot.Behind(new Rect((Left + _a.X - _a.W) / w, (Top + _a.Y - _a.H) / h, 2 * _a.W / w, 2 * _a.H / h));
         var tint = Images.Luminance(Desk.TintColor(look, _shot, behind > 0.6));
         // Judged by what the glass ends up looking like, not by the wallpaper alone.
-        var light = behind * (1 - look.Tint / 100) + Math.Sqrt(tint) * look.Tint / 100 > 0.55;
-        if (light == _light) return;
-        _light = light;
-        Ui.Tone(Resources, light);
+        var light = behind * (1 - look.Tint / 100) + Math.Sqrt(tint) * look.Tint / 100;
+        light = light + (1 - light) * look.Bright / 100 * 0.4;
+        if (light > 0.55 == _light) return;
+        _light = !_light;
+        Ui.Tone(Resources, _light);
         BuildRest();
     }
 
@@ -302,7 +308,8 @@ public sealed class DockWindow : Window
             _desk.TidySoon();
         }
         var look = _hub.Settings.Glass;
-        var image = _dressed == _shot && _dressedBlur == look.Blur ? null : await Task.Run(() => _shot.Blurred(look.Blur));
+        // Always a little soft: bent and split into colours, a sharp star would leave green and red specks.
+        var image = _dressed == _shot && _dressedBlur == look.Blur ? null : await Task.Run(() => _shot.Blurred(Math.Max(2, look.Blur)));
         if (stamp != _dress) return;
         if (image is not null) (_dressed, _dressedBlur) = (_shot, look.Blur);
         SetTone();
@@ -319,8 +326,11 @@ public sealed class DockWindow : Window
         var panel = new StackPanel { Orientation = Upright ? Orientation.Vertical : Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         if (config.Shape != DockShape.Line)
         {
+            if (_id != "main" && config.Sign != SignLook.None && Sections.FirstOrDefault() is { } section) panel.Children.Add(Sign(section, config, ink));
             foreach (var kind in config.Widgets)
             {
+                // A drop has room for one thing.
+                if (config.Shape == DockShape.Drop && panel.Children.Count > 0) break;
                 if (Widgets.Make(kind, _hub, _desk.Pulse, ink, soft, S, narrow) is not { } widget) continue;
                 if (panel.Children.Count > 0)
                     panel.Children.Add(new Border
@@ -329,20 +339,26 @@ public sealed class DockWindow : Window
                         Margin = Upright ? new Thickness(0, 12 * S, 0, 12 * S) : new Thickness(16 * S, 0, 16 * S, 0), VerticalAlignment = VerticalAlignment.Center,
                     });
                 panel.Children.Add(widget);
-                // A drop has room for one thing.
-                if (config.Shape == DockShape.Drop) break;
-            }
-            // A bar of its own says what it holds instead of the time.
-            if (panel.Children.Count == 0 && _id != "main" && Sections.FirstOrDefault() is { } section)
-            {
-                var name = Widgets.Label(section.Name, 16 * S, ink);
-                if (Upright) name.LayoutTransform = new RotateTransform(config.Edge == DockEdge.Left ? -90 : 90);
-                if (config.Shape == DockShape.Drop) (name.FontSize, name.MaxWidth, name.TextTrimming) = (13 * S, 76 * S, TextTrimming.CharacterEllipsis);
-                panel.Children.Add(name);
             }
         }
         _rest.Child = panel;
         panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+    }
+
+    /// <summary>What a bar of its own holds, said with a drawing, a name or both.</summary>
+    private FrameworkElement Sign(HubSection section, DockConfig config, Brush ink)
+    {
+        var drop = config.Shape == DockShape.Drop;
+        var both = config.Sign == SignLook.Both;
+        var name = Widgets.Label(section.Name, (drop || both && Upright ? 12.5 : 16) * S, ink);
+        if (drop || both && Upright) (name.MaxWidth, name.TextTrimming) = ((drop ? 72 : 60) * S, TextTrimming.CharacterEllipsis);
+        else if (Upright) name.LayoutTransform = new RotateTransform(config.Edge == DockEdge.Left ? -90 : 90);
+        if (config.Sign == SignLook.Name) return name;
+        var drawing = Widgets.Glyph(Signs.For(section), ink, (drop && !both ? 40 : 30) * S, 1.5 * Math.Max(1, S));
+        if (!both) return drawing;
+        var stacked = drop || Upright;
+        drawing.Margin = stacked ? new Thickness(0, 0, 0, 4 * S) : new Thickness(0, 0, 11 * S, 0);
+        return new StackPanel { Orientation = stacked ? Orientation.Vertical : Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { drawing, name } };
     }
 
     private Size RestSize()
@@ -350,13 +366,14 @@ public sealed class DockWindow : Window
         var s = S;
         var content = (_rest.Child as FrameworkElement)?.DesiredSize ?? default;
         var empty = content.Width < 1;
+        var least = _id == "main" ? 1 : 0.62;
         return Config.Shape switch
         {
             DockShape.Drop => new Size(92 * s, 92 * s),
             DockShape.Line => Upright ? new Size(9 * s, 240 * s) : new Size(240 * s, 9 * s),
             _ => Upright
-                ? new Size(Math.Max(72 * s, content.Width + 24 * s), empty ? 148 * s : Math.Max(120 * s, content.Height + 48 * s))
-                : new Size(empty ? 232 * s : Math.Max(150 * s, content.Width + 64 * s), Math.Max(62 * s, content.Height + 18 * s)),
+                ? new Size(Math.Max(72 * s, content.Width + 24 * s), empty ? 148 * s : Math.Max(120 * least * s, content.Height + (_id == "main" ? 48 : 40) * s))
+                : new Size(empty ? 232 * s : Math.Max(150 * least * s, content.Width + 64 * s), Math.Max(62 * s, content.Height + 18 * s)),
         };
     }
 
@@ -365,7 +382,7 @@ public sealed class DockWindow : Window
         BuildRest();
         if (!_open) Arrange(animate: true);
         // An animated wallpaper drifts away from the still in the glass.
-        if (DateTime.UtcNow - _takenAt > TimeSpan.FromMinutes(10)) Retake();
+        if (DateTime.UtcNow - _takenAt > TimeSpan.FromMinutes(3)) Retake();
     }
 
     // ---- Selector ----
@@ -386,7 +403,20 @@ public sealed class DockWindow : Window
         var tabs = new StackPanel { Orientation = Upright ? Orientation.Vertical : Orientation.Horizontal };
         foreach (var section in Sections)
         {
-            var tab = Ui.Press(section.Name, section.Name, () => ShowSection(section.Id));
+            var look = _hub.Settings.TabLook;
+            object label = section.Name;
+            if (look is SignLook.Icon or SignLook.Both)
+            {
+                var drawing = Ui.Icon(Signs.For(section), 21 * s, 1.5);
+                label = drawing;
+                if (look == SignLook.Both || Upright)
+                {
+                    drawing.Margin = new Thickness(0, 0, 8 * s, 0);
+                    label = new StackPanel { Orientation = Orientation.Horizontal, Children = { drawing, new TextBlock { Text = section.Name, VerticalAlignment = VerticalAlignment.Center } } };
+                }
+            }
+            var tab = Ui.Press(label, section.Name, () => ShowSection(section.Id));
+            if (look == SignLook.Icon) tab.ToolTip = section.Name;
             (tab.Height, tab.FontSize, tab.Tag, tab.AllowDrop) = (tall, 15 * s, section.Id, true);
             tab.Padding = new Thickness(15 * s, 0, 15 * s, 0);
             tab.Margin = Upright ? new Thickness(0, 0, 0, 3 * s) : new Thickness(0, 0, 3 * s, 0);
@@ -831,7 +861,7 @@ public sealed class DockWindow : Window
             foreach (var tile in _made.Values) _sheet.Children.Remove(tile);
             _made.Clear();
             Make(animate: true, 200);
-            if (DateTime.UtcNow - _takenAt > TimeSpan.FromSeconds(60)) Retake();
+            if (DateTime.UtcNow - _takenAt > TimeSpan.FromSeconds(8)) Retake();
             _ = _hub.RescanItemsAsync(TimeSpan.FromMinutes(1));
         }
         else

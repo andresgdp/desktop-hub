@@ -66,9 +66,9 @@ public static class Ui
     }
 
     /// <summary>A glyph that takes the ink of the control it sits in.</summary>
-    public static FrameworkElement Icon(string data, double size)
+    public static FrameworkElement Icon(string data, double size, double line = 0)
     {
-        var path = Widgets.Glyph(data, Brushes.White, size);
+        var path = Widgets.Glyph(data, Brushes.White, size, line);
         path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("(TextElement.Foreground)") { RelativeSource = System.Windows.Data.RelativeSource.Self });
         return path;
     }
@@ -91,10 +91,16 @@ public static class Ui
 
     public static ContextMenu Menu() => new();
 
-    public static MenuItem Item(this ItemsControl menu, string text, Action? click = null, bool enabled = true, bool ticked = false)
+    public static MenuItem Item(this ItemsControl menu, string text, Action? click = null, bool enabled = true, bool ticked = false, string? sign = null)
     {
         // An underscore in a file name is not a keyboard shortcut.
         var item = new MenuItem { Header = text.Replace("_", "__"), IsEnabled = enabled, IsChecked = ticked };
+        if (sign is not null)
+        {
+            var drawing = Icon(sign, 20, 1.4);
+            drawing.Margin = new Thickness(0, 0, 10, 0);
+            item.Header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6), Children = { drawing, new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center } } };
+        }
         if (click is not null) item.Click += (_, _) => click();
         menu.Items.Add(item);
         return item;
@@ -106,7 +112,6 @@ public static class Ui
     public static void Pop(this ContextMenu menu, UIElement at)
     {
         menu.PlacementTarget = at;
-        menu.Opened += (_, _) => { if (PresentationSource.FromVisual(menu) is HwndSource source) Native.SetForegroundWindow(source.Handle); };
         Desk.Current?.Track(menu);
         menu.IsOpen = true;
     }
@@ -173,7 +178,7 @@ public abstract class GlassDialog : Window
         if (stamp != _dress) return;
         var look = _desk.Hub.Settings.Glass;
         // Long texts and controls need a calmer pane than the bars.
-        var calm = new GlassConfig { Blur = Math.Max(26, look.Blur), Refraction = look.Refraction, Tint = Math.Max(72, look.Tint), Rim = look.Rim, Round = look.Round };
+        var calm = new GlassConfig { Blur = Math.Max(30, look.Blur), Refraction = look.Refraction, Tint = Math.Max(58, look.Tint), Rim = look.Rim, Round = look.Round, Prism = look.Prism, Shadow = Math.Max(40, look.Shadow), Bright = 0 };
         var shot = await Desk.ShootAsync(new Rect(Left, Top, Width, Height));
         var image = await Task.Run(() => shot.Blurred(calm.Blur));
         if (stamp != _dress) return;
