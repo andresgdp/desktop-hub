@@ -26,6 +26,27 @@ public static class Menus
             menu.Item(text, () => chosen(kind, name), sign: Signs.All.First(s => s.Id == sign).Data);
     }
 
+    /// <summary>The + button: things for the tab in view, or another tab.</summary>
+    public static ContextMenu Plus(Desk desk, HubSection? section, Action<SectionKind, string> chosen)
+    {
+        var menu = Ui.Menu();
+        if (section is null || BarPage.Suits(section)) { Kinds(menu, chosen); return menu; }
+        AddTo(menu, desk, section);
+        menu.Line();
+        Kinds(menu.Item("Nueva pestaña"), chosen);
+        return menu;
+    }
+
+    /// <summary>The two places a tab can be in: with the others in the hub, or on the desktop with a bar of its own.</summary>
+    public static bool CanLeave(Hub hub, HubSection section) =>
+        section.DockId != "main" || hub.Settings.Sections.Count(s => s.DockId == "main" && s.Visible && s != section) > 0;
+
+    public static void Place(Hub hub, HubSection section, bool alone)
+    {
+        if (alone == (section.DockId != "main")) return;
+        hub.EditLayout(s => { if (alone) Layout.Separate(s, section.Id); else Layout.Join(s, section.Id); });
+    }
+
     public static string TitleOf(string file) => Path.GetFileNameWithoutExtension(file).Replace(" - Acceso directo", "");
 
     public static ContextMenu Item(Desk desk, HubItem item)
@@ -160,7 +181,7 @@ public static class Menus
     {
         var hub = desk.Hub;
         var menu = Ui.Menu();
-        if (!BarPage.Suits(section)) AddTo(menu, desk, section);
+        if (!BarPage.Suits(section)) { SortBy(menu, hub, section); menu.Line(); AddTo(menu, desk, section); }
         if (section.Kind == SectionKind.Items)
         {
             if (section.Folders.Count > 0)
@@ -184,15 +205,20 @@ public static class Menus
             var gone = hidden.Count + section.Removed.Count;
             if (gone > 0) menu.Item($"Recuperar lo que quitaste ({gone})", () => { foreach (var (_, o) in hidden) o.Hidden = false; hub.EditLayout(_ => section.Removed.Clear()); });
         }
-        if (!BarPage.Suits(section)) { SortBy(menu, hub, section); menu.Line(); }
+        if (!BarPage.Suits(section)) menu.Line();
         menu.Item("Cambiar nombre…", () => Ask.Text(desk, "Cambiar nombre", "Nombre de la pestaña", section.Name, "Guardar", name => hub.EditLayout(_ => section.Name = name)));
         var signs = menu.Item("Icono de la pestaña");
         foreach (var (id, name, data) in Signs.All) signs.Item(name, () => hub.EditLayout(_ => section.Icon = id), ticked: Signs.IdFor(section) == id, sign: data);
-        menu.Item("Mover antes", () => hub.EditLayout(s => Step(s, section, -1)));
-        menu.Item("Mover después", () => hub.EditLayout(s => Step(s, section, 1)));
         var alone = section.DockId != "main";
-        menu.Item(alone ? "Unir a la barra principal" : "Separar en su propia barra", () => hub.EditLayout(s => { if (alone) Layout.Join(s, section.Id); else Layout.Separate(s, section.Id); }),
-            alone || hub.Settings.Sections.Count(s => s.DockId == section.DockId && s.Visible) > 1);
+        var place = menu.Item("Dónde está");
+        place.Item("Dentro del hub", () => Place(hub, section, alone: false), ticked: !alone);
+        place.Item("Aparte, en su propia barra", () => Place(hub, section, alone: true), CanLeave(hub, section), ticked: alone);
+        if (!alone)
+        {
+            place.Line();
+            place.Item("Mover antes", () => hub.EditLayout(s => Step(s, section, -1)));
+            place.Item("Mover después", () => hub.EditLayout(s => Step(s, section, 1)));
+        }
         menu.Line();
         menu.Item("Eliminar pestaña…", () => Ask.Confirm(desk, $"¿Eliminar «{section.Name}»?", BarPage.Suits(section) ? "Se borrará para siempre todo lo que hay escrito en ella." : "Los archivos, programas y juegos no se borran; solo desaparece la pestaña.", "Eliminar", () => hub.RemoveSection(section.Id)),
             hub.Settings.Sections.Count > 1);

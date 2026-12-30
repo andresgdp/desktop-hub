@@ -135,7 +135,7 @@ public sealed class Personalize : GlassDialog
     {
         if (_hub.Settings.Docks.Count < 2) return;
         Head("Qué barra");
-        _content.Children.Add(Row(_hub.Settings.Docks.Select(d => (d.Id == "main" ? "Principal" : _hub.Section(d.Id)?.Name ?? "Otra", d.Id)), _dockId, id => { _dockId = id; Build(); }, "Barra"));
+        _content.Children.Add(Row(_hub.Settings.Docks.Select(d => (d.Id == "main" ? "Hub" : _hub.Section(d.Id)?.Name ?? "Otra", d.Id)), _dockId, id => { _dockId = id; Build(); }, "Barra"));
     }
 
     // ---- Pages ----
@@ -331,10 +331,25 @@ public sealed class Personalize : GlassDialog
 
     private void Sections()
     {
-        Head("Tus pestañas", "Ocúltalas, ordénalas o dale a cualquiera su propia barra.");
+        Head("Cómo se ven las pestañas");
         _content.Children.Add(Row([("Nombres", SignLook.Name), ("Iconos", SignLook.Icon), ("Ambos", SignLook.Both)], _hub.Settings.TabLook, v => Change(s => s.TabLook = v), "Pestañas con"));
-        _content.Children.Add(new Border { Height = 14 });
-        foreach (var section in _hub.Settings.Sections.ToList())
+        var all = _hub.Settings.Sections.ToList();
+        Head("Dentro del hub", "Se abren juntas, como pestañas de la misma barra. El menú ⋯ de cada una tiene su orden y sus opciones.");
+        foreach (var section in all.Where(x => x.DockId == "main")) Line(section);
+        Button added = null!;
+        added = Quiet("Nueva pestaña", () =>
+        {
+            var menu = Ui.Menu();
+            Menus.Kinds(menu, (kind, name) => { _hub.EditLayout(s => Layout.AddSection(s, name, kind: kind)); Build(); });
+            menu.Pop(added);
+        });
+        _content.Children.Add(added);
+        var apart = all.Where(x => x.DockId != "main").ToList();
+        Head("Aparte, en su propia barra", apart.Count > 0 ? "Cada una está sola en el escritorio, con su lugar y su aspecto." : "Ninguna todavía. Saca una del hub para tenerla sola en el escritorio.");
+        foreach (var section in apart) Line(section);
+        foreach (var error in _hub.ItemErrors.Take(4)) { var words = Ui.Words(error, 13.5, "GlassSoft"); words.Margin = new Thickness(0, 10, 0, 0); _content.Children.Add(words); }
+
+        void Line(HubSection section)
         {
             var box = new TextBox { Text = section.Name, Style = Ui.Look("GlassBox") };
             AutomationProperties.SetName(box, "Nombre de la pestaña");
@@ -362,25 +377,27 @@ public sealed class Personalize : GlassDialog
                 menu.Pop(more);
             });
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
-            foreach (var e in new FrameworkElement[] { visible, more, down, up }) { DockPanel.SetDock(e, Dock.Right); row.Children.Add(e); }
+            var alone = section.DockId != "main";
+            foreach (var e in alone ? new FrameworkElement[] { visible, more } : [visible, more, down, up]) { DockPanel.SetDock(e, Dock.Right); row.Children.Add(e); }
+            var sign = Ui.Icon(Signs.For(section), 22, 1.5).Paint(System.Windows.Documents.TextElement.ForegroundProperty, "GlassSoft");
+            sign.Margin = new Thickness(2, 0, 10, 0);
+            row.Children.Add(sign);
             row.Children.Add(box);
             _content.Children.Add(row);
-            var alone = section.DockId != "main";
-            var own = Toggle("En su propia barra", alone, v => { _hub.EditLayout(s => { if (v) Layout.Separate(s, section.Id); else Layout.Join(s, section.Id); }); Build(); });
-            own.IsEnabled = alone || _hub.Settings.Sections.Count(s => s.DockId == "main" && s.Visible) > 1;
-            own.Margin = new Thickness(12, 0, 0, 10);
-            own.Paint(ForegroundProperty, "GlassSoft");
-            _content.Children.Add(own);
+
+            var move = Small(alone ? "Meter en el hub" : "Sacar del hub", section, () => { Menus.Place(_hub, section, !alone); Build(); });
+            move.IsEnabled = Menus.CanLeave(_hub, section);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(24, 0, 0, 8), Children = { move } };
+            if (alone) actions.Children.Add(Small("Lugar y tamaño", section, () => { _scroller.ScrollToTop(); Go(section.DockId, "lugar"); }));
+            _content.Children.Add(actions);
         }
-        Button added = null!;
-        added = Quiet("Nueva pestaña", () =>
+
+        static Button Small(string text, HubSection section, Action click)
         {
-            var menu = Ui.Menu();
-            Menus.Kinds(menu, (kind, name) => { _hub.EditLayout(s => Layout.AddSection(s, name, kind: kind)); Build(); });
-            menu.Pop(added);
-        });
-        _content.Children.Add(added);
-        foreach (var error in _hub.ItemErrors.Take(4)) { var words = Ui.Words(error, 13.5, "GlassSoft"); words.Margin = new Thickness(0, 10, 0, 0); _content.Children.Add(words); }
+            var button = Ui.Press(text, $"{text}: {section.Name}", click);
+            (button.Height, button.Padding, button.FontSize) = (28, new Thickness(10, 0, 10, 0), 13.5);
+            return button.Paint(ForegroundProperty, "GlassSoft");
+        }
     }
 
     private void Use()
@@ -388,10 +405,6 @@ public sealed class Personalize : GlassDialog
         var s = _hub.Settings;
         Head("Cómo se abre");
         _content.Children.Add(Row([("Al pasar el cursor", false), ("Con un clic", true)], s.OpenOnClick, v => Change(x => x.OpenOnClick = v), "Cómo se abre"));
-        Head("Orden de los juegos");
-        _content.Children.Add(Row([("Recientes", SortMode.Recent), ("Nombre", SortMode.Name), ("Más jugados", SortMode.MostPlayed)], s.Sort, v => { Change(x => x.Sort = v); _hub.Rebuild(); }, "Orden"));
-        if (s.Sections.Any(x => x.Kind == SectionKind.Games && x.Order.Count > 0))
-            _content.Children.Add(Ui.Words("En la barra manda el orden que hiciste a mano. Para quitarlo: clic derecho en la pestaña > Ordenar por.", 13.5, "GlassSoft"));
         Head("General");
         _content.Children.Add(Toggle("Abrir con Windows", _hub.StartsWithWindows, v => _hub.StartsWithWindows = v));
         _content.Children.Add(Toggle("Animaciones", s.Animations, v => Change(x => x.Animations = v)));

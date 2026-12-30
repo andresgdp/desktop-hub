@@ -57,6 +57,8 @@ public sealed class DockWindow : Window
     // Pinned and with nobody using it, the bar shows only its tray.
     private bool _bare;
     private bool _sizing;
+    // A pinned tray wider than tall scrolls sideways: its tiles fill one column after another.
+    private bool _sideways;
     // The window has another size or place, and the still is that of the former one.
     private bool _moved;
     // An open bar over a moving wallpaper takes its still again and again, so that its edge keeps bending the light.
@@ -228,7 +230,7 @@ public sealed class DockWindow : Window
     }
 
     /// <summary>What surrounds the things in the tray.</summary>
-    private Size Around => Upright ? new Size(48 * S, 48 * S) : new Size(56 * S, 72 * S);
+    private Size Around => Upright ? new Size(48 * S, 48 * S) : new Size(56 * S, (_bare ? 44 : 72) * S);
 
     /// <summary>The edges and corners of the tray, to drag them.</summary>
     private void MakeGrips()
@@ -269,9 +271,9 @@ public sealed class DockWindow : Window
                     double alongX = !Upright && Config.Align == 1 ? 2 : 1, alongY = Upright && Config.Align == 1 ? 2 : 1;
                     var wanted = Fit(section.Kind, new Size(Math.Max(1, size.Width + by.X * dx * alongX), Math.Max(1, size.Height + by.Y * dy * alongY)));
                     (section.PinnedWidth, section.PinnedHeight) = (wanted.Width / S, wanted.Height / S);
-                    var before = (_cell, _columns, _lines);
+                    var before = (_cell, _columns, _lines, _sideways);
                     Measure();
-                    if (_page is not null || before == (_cell, _columns, _lines)) Arrange(animate: false);
+                    if (_page is not null || before == (_cell, _columns, _lines, _sideways)) Arrange(animate: false);
                     else Fill(animate: false);
                 };
                 grip.MouseLeftButtonUp += (_, e) => { e.Handled = true; grip.ReleaseMouseCapture(); };
@@ -468,8 +470,11 @@ public sealed class DockWindow : Window
         if (_open)
         {
             double columnsW = _columns * _cell.W + (_columns - 1) * _cell.GapX, linesH = _lines * _cell.H + (_lines - 1) * _cell.GapY;
-            a = Own(Current) is { } own
-                ? At(new Size(own.Width + Around.Width, own.Height + Around.Height))
+            double contentW = columnsW, contentH = linesH;
+            // It follows the pointer while it is dragged, and then closes on what it holds, without a gap at the end.
+            if (_sizing && Own(Current) is { } own) (contentW, contentH) = (own.Width, own.Height);
+            a = _pinned
+                ? At(new Size(contentW + Around.Width, contentH + Around.Height))
                 : upright
                 ? At(new Size(columnsW + 48 * s, linesH + 48 * s))
                 : At(new Size(Math.Max(columnsW + sideX, (_tiles.Count < 2 ? 470 : 330) * s), linesH + topY + captionH));
@@ -483,16 +488,18 @@ public sealed class DockWindow : Window
             double Beside(double from, double to, double size) => config.Align switch { 0 => from, 2 => to - size, _ => from + (to - from - size) / 2 };
 
             var x = a.Left + (a.Width - columnsW) / 2;
-            var y = a.Top + (upright ? 24 * s : topY);
+            // Pinned, the line of text comes and goes with the pointer, on the side that grows, so that the tiles stay still.
+            var above = _pinned && config.Edge == DockEdge.Bottom;
+            var y = upright ? a.Top + 24 * s : above ? a.Bottom - topY - contentH : a.Top + topY;
             // A little more than the tiles, so that an enlarged one is not cut.
-            var spare = Math.Min(8, _cell.GapY);
+            var spare = Spare;
             Place(_tray, new Rect(x - spare, y - spare, columnsW + 2 * spare, linesH + 2 * spare));
             Canvas.SetLeft(_sheet, spare);
             Canvas.SetTop(_sheet, spare);
             if (upright) Place(_caption, new Rect(b.Left + 22 * s, b.Bottom - 74 * s, Math.Max(0, b.Width - 40 * s), 56 * s));
-            else Place(_caption, new Rect(a.Left + 24 * s, a.Bottom - 37 * s, Math.Max(0, a.Width - 48 * s), 26 * s));
+            else Place(_caption, new Rect(a.Left + 24 * s, above ? a.Top + 14 * s : a.Bottom - 37 * s, Math.Max(0, a.Width - 48 * s), 26 * s));
             Place(_selector, b);
-            PlaceThumb(a, y, linesH);
+            PlaceThumb(a);
         }
         else a = At(rest);
 
@@ -525,16 +532,24 @@ public sealed class DockWindow : Window
         (e.Width, e.Height) = (r.Width, r.Height);
     }
 
-    private void PlaceThumb(Rect tray, double y, double linesH)
+    private void PlaceThumb(Rect tray)
     {
         var total = TotalLines;
-        _thumb.Visibility = _open && total > _lines ? Visibility.Visible : Visibility.Hidden;
-        if (total <= _lines) return;
-        var size = Math.Max(18, linesH * _lines / total);
-        Place(_thumb, new Rect(tray.Right - 13 * S, y + (linesH - size) * _first / Math.Max(1, total - _lines), 3, size));
+        _thumb.Visibility = _open && total > Shown ? Visibility.Visible : Visibility.Hidden;
+        if (total <= Shown) return;
+        double x = Canvas.GetLeft(_tray) + Spare, y = Canvas.GetTop(_tray) + Spare, w = _tray.Width - 2 * Spare, h = _tray.Height - 2 * Spare;
+        var length = _sideways ? w : h;
+        var size = Math.Max(18, length * Shown / total);
+        var at = (length - size) * _first / Math.Max(1, total - Shown);
+        Place(_thumb, _sideways ? new Rect(x + at, y + h + 10 * S, size, 3) : new Rect(tray.Right - 13 * S, y + at, 3, size));
     }
 
-    private int TotalLines => (_tiles.Count + _columns - 1) / Math.Max(1, _columns);
+    // A line is what scrolling moves by: a row of tiles, or a column of them when it goes sideways.
+    private int PerLine => Math.Max(1, _sideways ? _lines : _columns);
+    private int Shown => _sideways ? _columns : _lines;
+    private int TotalLines => (_tiles.Count + PerLine - 1) / PerLine;
+    private double LineStep => _sideways ? _cell.W + _cell.GapX : _cell.H + _cell.GapY;
+    private double Spare => Math.Min(8, _sideways ? Math.Min(_cell.GapX, _cell.GapY) : _cell.GapY);
 
     private void SetTone()
     {
@@ -694,12 +709,14 @@ public sealed class DockWindow : Window
 
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = Upright ? new Thickness(0, 6 * s, 0, 0) : new Thickness(6 * s, 0, 0, 0) };
         tools.Children.Add(Ui.IconPress(Ui.SearchIcon, "Buscar", BeginSearch, tall, 23 * s));
-        tools.Children.Add(Ui.IconPress(Ui.PlusIcon, "Nueva pestaña", () => { var menu = Ui.Menu(); Menus.Kinds(menu, NewSection); Pop(menu, _selector); }, tall, 23 * s));
+        tools.Children.Add(Ui.IconPress(Ui.PlusIcon, "Añadir", () => Pop(Menus.Plus(_desk, Current, NewSection), _selector), tall, 23 * s));
+        // What belongs to the tab in view, apart from what belongs to the whole hub.
+        if (Current is { } shown) tools.Children.Add(Ui.IconPress(Ui.MoreIcon, "Opciones de " + shown.Name, () => Pop(Menus.Section(_desk, shown), _selector), tall, 23 * s));
         var pinned = Config.Pinned is not null;
         var pin = Ui.IconPress(Ui.PinIcon, pinned ? "Dejar de mantener abierta" : "Mantener abierta", TogglePin, tall, 23 * s);
         if (pinned) pin.Paint(BackgroundProperty, "GlassFill2").Paint(ForegroundProperty, "GlassInk");
         tools.Children.Add(pin);
-        tools.Children.Add(Ui.IconPress(Ui.TuneIcon, "Personalizar", () => _desk.Personalize(_id), tall, 23 * s));
+        tools.Children.Add(Ui.IconPress(Ui.TuneIcon, "Personalizar el hub", () => _desk.Personalize(_id), tall, 23 * s));
         var browse = new StackPanel { Orientation = tabs.Orientation, Margin = new Thickness(8 * s), HorizontalAlignment = Upright ? HorizontalAlignment.Stretch : HorizontalAlignment.Center, VerticalAlignment = Upright ? VerticalAlignment.Top : VerticalAlignment.Center, Children = { tabs, tools } };
         browse.Visibility = _searching ? Visibility.Hidden : Visibility.Visible;
 
@@ -793,11 +810,12 @@ public sealed class DockWindow : Window
         _tiles = Gather();
         Measure();
         var search = _searching && _box.Text.Trim().Length > 0;
-        _first = Math.Clamp(keep, 0, Math.Max(0, TotalLines - _lines));
+        _first = Math.Clamp(keep, 0, Math.Max(0, TotalLines - Shown));
         foreach (var tile in _made.Values) _sheet.Children.Remove(tile);
         _made.Clear();
+        _scroll.BeginAnimation(TranslateTransform.XProperty, null);
         _scroll.BeginAnimation(TranslateTransform.YProperty, null);
-        _scroll.Y = -_first * (_cell.H + _cell.GapY);
+        (_scroll.X, _scroll.Y) = _sideways ? (-_first * LineStep, 0.0) : (0.0, -_first * LineStep);
         _selected = search && _tiles.Count > 0 ? 0 : -1;
         Make(animate, 0);
         Describe();
@@ -810,6 +828,7 @@ public sealed class DockWindow : Window
         ShowPage();
         var search = _searching && _box.Text.Trim().Length > 0;
         var room = Own(Current) ?? Room();
+        _sideways = false;
         _cell = Cell(search, Current, _tiles, S, _hub.Settings.Columns * _hub.Settings.Rows);
         var most = Math.Max(1, (int)((room.Width + _cell.GapX + 1) / (_cell.W + _cell.GapX)));
         var lines = Math.Max(1, (int)Math.Round((room.Height + _cell.GapY) / (_cell.H + _cell.GapY)));
@@ -821,6 +840,7 @@ public sealed class DockWindow : Window
         // Few things make one short line; more fill the width.
         else _columns = Math.Clamp(_tiles.Count, 1, most);
         _lines = Math.Clamp(TotalLines, 1, lines);
+        _sideways = _pinned && !search && _page is null && room.Width > room.Height && _tiles.Count > _columns * _lines;
         if (_page is not null) (_cell, _columns, _lines) = (new CellSize(_page.Width * _pageScale, _page.Height * _pageScale, 0, 0, false), 1, 1);
     }
 
@@ -863,7 +883,7 @@ public sealed class DockWindow : Window
     {
         // One line more than what is seen, so that its pictures are ready when it arrives.
         // And the last one of the line above, which comes into view when another tile takes its place.
-        for (var i = Math.Max(0, _first * _columns - 1); i < Math.Min(_tiles.Count, (_first + _lines + 1) * _columns); i++)
+        for (var i = Math.Max(0, _first * PerLine - 1); i < Math.Min(_tiles.Count, (_first + Shown + 1) * PerLine); i++)
         {
             if (_made.ContainsKey(i)) continue;
             var tile = MakeTile(i);
@@ -873,7 +893,7 @@ public sealed class DockWindow : Window
             _made[i] = tile;
             _sheet.Children.Add(tile);
             if (!animate || !Animated) continue;
-            var wait = delay + Math.Min(i - _first * _columns, 18) * 20;
+            var wait = delay + Math.Min(i - _first * PerLine, 18) * 20;
             tile.Opacity = 0;
             Ui.Fade(tile, 1, 260, wait, true);
             var rise = new TranslateTransform(0, 14 * S);
@@ -998,18 +1018,19 @@ public sealed class DockWindow : Window
     /// <summary>Makes room for the dragged tile under the pointer, and turns the lines when it reaches an edge.</summary>
     private void Sort(DragEventArgs e)
     {
-        var y = e.GetPosition(_tray).Y;
+        var along = _sideways ? e.GetPosition(_tray).X : e.GetPosition(_tray).Y;
         var edge = 20 * S;
-        var turn = y < edge ? -1 : y > _tray.Height - edge ? 1 : 0;
+        var turn = along < edge ? -1 : along > (_sideways ? _tray.Width : _tray.Height) - edge ? 1 : 0;
         var now = Environment.TickCount64;
         if (turn == 0) _turnAt = now + 350;
         else if (now >= _turnAt) { _turnAt = now + 450; ScrollTo(_first + turn); }
 
         var at = e.GetPosition(_sheet);
-        var column = Math.Clamp((int)Math.Floor((at.X + _cell.GapX / 2) / (_cell.W + _cell.GapX)), 0, _columns - 1);
-        var line = Math.Clamp((int)Math.Floor((at.Y + _cell.GapY / 2) / (_cell.H + _cell.GapY)), _first, _first + _lines - 1);
+        int column = (int)Math.Floor((at.X + _cell.GapX / 2) / (_cell.W + _cell.GapX)), row = (int)Math.Floor((at.Y + _cell.GapY / 2) / (_cell.H + _cell.GapY));
+        var line = Math.Clamp(_sideways ? column : row, _first, _first + Shown - 1);
+        var place = Math.Clamp(_sideways ? row : column, 0, PerLine - 1);
         // The last tile is the button.
-        Shift(Math.Clamp(line * _columns + column, 0, _tiles.Count - 2));
+        Shift(Math.Clamp(line * PerLine + place, 0, _tiles.Count - 2));
     }
 
     private void Shift(int to)
@@ -1034,7 +1055,8 @@ public sealed class DockWindow : Window
     private Point Seat(int index)
     {
         var at = index == _from ? _to : index > _from && index <= _to && _from >= 0 ? index - 1 : index < _from && index >= _to ? index + 1 : index;
-        return new Point(at % _columns * (_cell.W + _cell.GapX), at / _columns * (_cell.H + _cell.GapY));
+        var (column, row) = _sideways ? (at / PerLine, at % PerLine) : (at % PerLine, at / PerLine);
+        return new Point(column * (_cell.W + _cell.GapX), row * (_cell.H + _cell.GapY));
     }
 
     private static async Task DrawGameAsync(Grid place, HubGame game, Size size, double s)
@@ -1152,7 +1174,7 @@ public sealed class DockWindow : Window
 
     private void OnWheel(int delta)
     {
-        if (!_open || TotalLines <= _lines) return;
+        if (!_open || TotalLines <= Shown) return;
         if (Math.Sign(delta) != Math.Sign(_wheel)) _wheel = 0;
         _wheel += delta;
         var lines = _wheel / 120;
@@ -1162,14 +1184,15 @@ public sealed class DockWindow : Window
 
     private void ScrollTo(int line)
     {
-        line = Math.Clamp(line, 0, Math.Max(0, TotalLines - _lines));
+        line = Math.Clamp(line, 0, Math.Max(0, TotalLines - Shown));
         if (line == _first) return;
         _first = line;
         Make(animate: false, 0);
-        var to = -line * (_cell.H + _cell.GapY);
-        if (Animated) _scroll.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(260)) { EasingFunction = Ui.Ease });
-        else { _scroll.BeginAnimation(TranslateTransform.YProperty, null); _scroll.Y = to; }
-        PlaceThumb(_a.Bounds, Canvas.GetTop(_tray) + Math.Min(8, _cell.GapY), _tray.Height - 2 * Math.Min(8, _cell.GapY));
+        var to = -line * LineStep;
+        var axis = _sideways ? TranslateTransform.XProperty : TranslateTransform.YProperty;
+        if (Animated) _scroll.BeginAnimation(axis, new DoubleAnimation(to, TimeSpan.FromMilliseconds(260)) { EasingFunction = Ui.Ease });
+        else { _scroll.BeginAnimation(axis, null); _scroll.SetValue(axis, to); }
+        PlaceThumb(_a.Bounds);
     }
 
     // ---- Doing things ----
@@ -1226,7 +1249,7 @@ public sealed class DockWindow : Window
         menu.Item("Volver a leer juegos y carpetas", () => { _ = _hub.RescanAsync(); _ = _hub.RescanItemsAsync(); });
         menu.Line();
         menu.Item("Mantener abierta", TogglePin, ticked: _pinned);
-        menu.Item("Personalizar…", () => _desk.Personalize(_id));
+        menu.Item("Personalizar el hub…", () => _desk.Personalize(_id));
         menu.Item("Cerrar Desktop Hub", Application.Current.Shutdown);
         Pop(menu, _root);
     }

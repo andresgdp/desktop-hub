@@ -22,19 +22,21 @@ La primera vez se abre una guía para elegir juegos, programas, carpetas, tabler
 | Mantener abierta una pestaña | La chincheta de la barra abierta, clic derecho en la barra, o Personalizar > Barra |
 | Cambiar el tamaño de una pestaña fijada | Arrastrar sus bordes o esquinas; doble clic en un borde vuelve al tamaño normal |
 | Añadir | Arrastrar archivos, programas o carpetas a una pestaña, o el botón + |
+| Opciones de la pestaña que ves (orden, nombre, icono, dónde está) | El botón ⋯, o clic derecho en la pestaña |
+| Meter una pestaña en el hub o ponerla aparte | ⋯ > Dónde está, o Personalizar > Pestañas |
 | Cambiar el orden de archivos, programas y juegos | Arrastrarlos dentro de su pestaña, o clic derecho > Mover antes o después |
-| Ordenar por nombre, fecha o tipo; los juegos, por recientes, nombre o más jugados | Clic derecho > Ordenar por |
+| Ordenar por nombre, fecha o tipo; los juegos, por recientes, nombre o más jugados | ⋯ > Ordenar por |
 | Editar, fijar, mover a otra pestaña o quitar | Clic derecho sobre el elemento |
 | Ir a la carpeta que muestra una pestaña | Clic derecho sobre la pestaña, o el botón + |
 | Adjuntar un documento | Arrastrarlo desde la barra a otro programa, o el botón de copiar |
 | Personalizar | El icono de controles, o clic derecho en la barra |
 | Biblioteca de juegos a pantalla grande | `Ctrl+Alt+G` |
 
-La barra se cierra al apartar el cursor, salvo que la fijes con la chincheta. Fijada, queda a la vista solo su contenido (las pestañas y los botones aparecen al acercar el cursor), detrás de las demás ventanas mientras no la uses, y al iniciar la app se abre en la pestaña que fijaste.
+La barra se cierra al apartar el cursor, salvo que la fijes con la chincheta. Fijada, queda a la vista solo su contenido (las pestañas y los botones aparecen al acercar el cursor), detrás de las demás ventanas mientras no la uses, y al iniciar la app se abre en la pestaña que fijaste. Se ajusta a lo que contiene; si es más ancha que alta y no cabe todo, la rueda la recorre en horizontal.
 
 Quitar algo de la barra nunca borra el archivo.
 
-El botón + crea tres tipos de pestaña:
+El botón + añade cosas a la pestaña que ves o crea otra, de tres tipos:
 
 - **Archivos y programas**: lo que arrastres o lo que haya en una carpeta.
 - **Tablero**: notas, claves y dibujo a mano alzada. Las tarjetas se mueven por su parte de arriba y se ensanchan por el borde derecho.
