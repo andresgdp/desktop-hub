@@ -25,7 +25,7 @@ public static class ItemLibrary
     }
 
     /// <summary>
-    /// Pinned, then by hand in the user's order, then folders, then the rest, with the broken ones last:
+    /// In the order the user arranged. Without one, as its sort says, with the pinned ones first. The automatic sort is: pinned, then by hand in the user's order, then folders, then the rest, with the broken ones last:
     /// newest first in a section made mostly of documents, by name otherwise.
     /// </summary>
     public static List<HubItem> InSection(IEnumerable<HubItem> items, HubSection section)
@@ -37,14 +37,27 @@ public static class ItemLibrary
         foreach (var path in section.Items)
             if (SectionScanner.Normalize(path) is { } full) order.TryAdd(full, order.Count);
 
-        return mine
+        if (section.Sort != ItemSort.Auto)
+        {
+            var start = mine.OrderByDescending(i => i.Pinned).ThenBy(i => i.Missing);
+            var sorted = section.Sort switch
+            {
+                ItemSort.Newest => start.ThenByDescending(i => i.Modified),
+                ItemSort.Oldest => start.ThenBy(i => i.Modified),
+                ItemSort.Type => start.ThenByDescending(i => i.IsFolder).ThenBy(i => i.IsFolder ? "" : Path.GetExtension(i.Path), StringComparer.OrdinalIgnoreCase),
+                _ => start.ThenByDescending(i => i.IsFolder),
+            };
+            return Layout.InOrder(sorted.ThenBy(i => i.Title, ByName), section, i => i.Id, i => i.Pinned);
+        }
+
+        var automatic = mine
             .OrderByDescending(i => i.Pinned)
             .ThenBy(i => order.GetValueOrDefault(i.Path, int.MaxValue))
             .ThenBy(i => i.Missing)
             .ThenByDescending(i => i.IsFolder)
             .ThenByDescending(i => documents && !i.IsFolder ? i.Modified : default)
-            .ThenBy(i => i.Title, ByName)
-            .ToList();
+            .ThenBy(i => i.Title, ByName);
+        return Layout.InOrder(automatic, section, i => i.Id, i => i.Pinned);
     }
 
     public static List<HubItem> Search(IEnumerable<HubItem> items, string text)

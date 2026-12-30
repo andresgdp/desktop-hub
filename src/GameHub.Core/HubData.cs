@@ -31,6 +31,8 @@ public sealed class HubSettings
     public bool AutoCovers { get; set; } = true;
     /// <summary>Set once the default sections exist, so removing one is remembered.</summary>
     public bool SettledLayout { get; set; }
+    /// <summary>The first-run guide has not been finished or skipped yet.</summary>
+    public bool WelcomePending { get; set; }
 }
 
 /// <summary>User corrections layered over a detected game. Null means "keep what was detected".</summary>
@@ -85,9 +87,10 @@ public sealed class HubData
     }
 }
 
-/// <summary>Loads and saves <see cref="HubData"/> as one JSON file, replaced atomically.</summary>
+/// <summary>Loads and saves <see cref="HubData"/> and <see cref="NotesData"/>, each as one JSON file, replaced atomically.</summary>
 public sealed class HubStore(string folder)
 {
+    private const string Main = "hub", Written = "notes";
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
@@ -95,33 +98,47 @@ public sealed class HubStore(string folder)
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string DefaultFolder => Path.Combine(
+    /// <summary>Another data folder, to try the hub without touching one's own.</summary>
+    public static string? OwnFolder => Environment.GetEnvironmentVariable("DESKTOPHUB_DATA") is { Length: > 0 } own ? Path.GetFullPath(own) : null;
+
+    public static string DefaultFolder => OwnFolder ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopGameHub");
 
     public string Folder { get; } = folder;
     public string ArtworkFolder => Path.Combine(Folder, "artwork");
-    private string FilePath => Path.Combine(Folder, "hub.json");
 
-    public HubData Load()
+    /// <summary>Without a file there is nothing configured yet, and the guide is offered.</summary>
+    public HubData Load() => File.Exists(PathOf(Main)) ? Read<HubData>(Main) : new HubData { Settings = { WelcomePending = true } };
+
+    public void Save(HubData data) => Write(Main, data);
+
+    public NotesData LoadNotes() => Read<NotesData>(Written);
+
+    public void SaveNotes(NotesData notes) => Write(Written, notes);
+
+    private string PathOf(string name) => Path.Combine(Folder, name + ".json");
+
+    private T Read<T>(string name) where T : new()
     {
-        if (!File.Exists(FilePath)) return new HubData();
+        var path = PathOf(name);
+        if (!File.Exists(path)) return new T();
         try
         {
-            return JsonSerializer.Deserialize<HubData>(File.ReadAllText(FilePath), Options) ?? new HubData();
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? new T();
         }
         catch (JsonException)
         {
             // Keep the unreadable file so nothing the user configured is lost for good.
-            File.Copy(FilePath, Path.Combine(Folder, $"hub.damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true);
-            return new HubData();
+            File.Copy(path, Path.Combine(Folder, $"{name}.damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true);
+            return new T();
         }
     }
 
-    public void Save(HubData data)
+    private void Write<T>(string name, T data)
     {
         Directory.CreateDirectory(Folder);
-        var temp = FilePath + ".tmp";
+        var temp = PathOf(name) + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(data, Options));
-        File.Move(temp, FilePath, overwrite: true);
+        File.Move(temp, PathOf(name), overwrite: true);
     }
 }

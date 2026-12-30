@@ -25,6 +25,7 @@ public sealed class Desk : IDisposable
     private readonly DispatcherTimer _wallpaper = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(6) };
     private ContextMenu? _menu;
     private Personalize? _panel;
+    private WelcomeGuide? _guide;
     private int _tries, _beats;
     private nint _source;
     private int _change;
@@ -151,6 +152,14 @@ public sealed class Desk : IDisposable
         _panel = new Personalize(this, dockId, page);
         _panel.Closed += (_, _) => _panel = null;
         _panel.Present();
+    }
+
+    public void Welcome()
+    {
+        if (_guide is not null) { _guide.Activate(); return; }
+        _guide = new WelcomeGuide(this);
+        _guide.Closed += (_, _) => _guide = null;
+        _guide.Present();
     }
 
     public void Track(ContextMenu menu)

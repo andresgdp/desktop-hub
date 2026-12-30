@@ -8,7 +8,8 @@ namespace GameHub.App;
 
 public partial class App : Application
 {
-    private const string InstanceName = "DesktopGameHub.Instance";
+    // With a data folder of its own, it runs beside the usual one.
+    private static readonly string InstanceName = "DesktopGameHub.Instance" + (HubStore.OwnFolder is { } own ? "." + own.ToLowerInvariant().Replace('\\', '/') : "");
     private EventWaitHandle? _openSignal;
     private Hub _hub = null!;
     private Desk? _desk;
@@ -35,6 +36,7 @@ public partial class App : Application
         _desk = new Desk(_hub);
         _desk.LibraryRequested += OpenStage;
         _desk.Start();
+        if (_hub.Settings.WelcomePending) _desk.Welcome();
         await Task.WhenAll(_hub.RescanAsync(), _hub.RescanItemsAsync());
         _desk.TidySoon();
     }
@@ -76,6 +78,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _hub?.Save();
+        _hub?.SaveNotes();
         _desk?.Dispose();
         base.OnExit(e);
     }

@@ -1,0 +1,32 @@
+namespace GameHub.Core;
+
+/// <summary>What the user chose in the first-run guide.</summary>
+public sealed class WelcomePlan
+{
+    public List<string> Programs { get; } = [];
+    /// <summary>Each one becomes a tab that shows what the folder holds.</summary>
+    public List<(string Path, string Name)> Folders { get; } = [];
+    public bool Board { get; set; }
+    public bool Tasks { get; set; }
+
+    /// <summary>Adds what was chosen to the bars. What is already there is left alone, so the guide can be repeated.</summary>
+    public void Apply(HubSettings s, HubData data)
+    {
+        if (Programs.Count > 0)
+        {
+            var section = s.Sections.FirstOrDefault(IsPrograms) ?? Layout.AddSection(s, "Programas");
+            Layout.AddPaths(s, data, section.Id, Programs);
+        }
+        foreach (var (folder, name) in Folders)
+            if (!Shows(s, folder)) Layout.AddSection(s, name).Folders.Add(folder);
+        if (Board && !Has(s, SectionKind.Board)) Layout.AddSection(s, "Tablero", kind: SectionKind.Board);
+        if (Tasks && !Has(s, SectionKind.Tasks)) Layout.AddSection(s, "Tareas", kind: SectionKind.Tasks);
+    }
+
+    public static bool Has(HubSettings s, SectionKind kind) => s.Sections.Any(x => x.Kind == kind);
+
+    public static bool Shows(HubSettings s, string folder) => s.Sections.Any(x => x.Folders.Any(f =>
+        string.Equals(Path.TrimEndingDirectorySeparator(f), Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase)));
+
+    private static bool IsPrograms(HubSection x) => x.Kind == SectionKind.Items && x.Folders.Count == 0 && Library.Fold(x.Name) == "programas";
+}

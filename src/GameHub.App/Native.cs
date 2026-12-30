@@ -65,6 +65,9 @@ internal static class Native
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point2 point);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int process);
 
+    /// <summary>The pointer in pixels of the screen, also during a drag, when WPF does not follow it.</summary>
+    public static Point Cursor() => GetCursorPos(out var at) ? new Point(at.X, at.Y) : new Point(double.NegativeInfinity, 0);
+
     /// <summary>True when a mouse button is, or has just been, pressed over a window of another program.</summary>
     public static bool PressedElsewhere()
     {

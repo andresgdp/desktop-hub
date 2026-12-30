@@ -229,8 +229,9 @@ public static class Widgets
         var group = new GeometryGroup { Children = { Geometry.Parse("M0,0 M24,24"), Geometry.Parse(data) } };
         return new Path
         {
-            Data = group, Width = size, Height = size, Stretch = Stretch.None, LayoutTransform = Transform.Identity,
-            RenderTransform = new ScaleTransform(size / 24, size / 24), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            Data = group, Width = 24, Height = 24, Stretch = Stretch.None,
+            // Not a render transform: the layout would cut a small glyph before shrinking it.
+            LayoutTransform = new ScaleTransform(size / 24, size / 24), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
             Stroke = fill ? null : ink, Fill = fill ? ink : null, StrokeThickness = 1.6,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
         };

@@ -1,0 +1,397 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using GameHub.Core;
+using GameHub.Core.Detection;
+
+namespace GameHub.App;
+
+/// <summary>
+/// The first-run guide: games, programs, folders and notes, one step at a time. Tabs are only created at the end,
+/// so leaving halfway changes nothing.
+/// </summary>
+public sealed class WelcomeGuide : GlassDialog
+{
+    private readonly Desk _desk;
+    private readonly Hub _hub;
+    private readonly StackPanel _head = new();
+    private readonly ContentControl _page = new() { Focusable = false };
+    private readonly UniformGrid _marks = new() { Rows = 1, Height = 4, Margin = new Thickness(0, 4, 0, 22) };
+    private readonly Button _skip, _back, _next;
+    private readonly (Func<UIElement> Make, string Title, string Text)[] _steps;
+
+    private readonly HashSet<string> _programs = new(StringComparer.OrdinalIgnoreCase), _folders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _ownPrograms = [], _ownFolders = [];
+    private IReadOnlyList<FoundProgram>? _found;
+    private bool _board = true, _tasks = true, _scanning;
+    private string _filter = "";
+    private int _step, _covers;
+
+    public WelcomeGuide(Desk desk) : base(desk, "Guía de inicio", 720, 700)
+    {
+        (_desk, _hub) = (desk, desk.Hub);
+        _steps =
+        [
+            (Hello, "Tu escritorio, en una barra", "En menos de dos minutos dejas a mano tus juegos, programas y documentos."),
+            (Games, "Tus juegos", "Los de Steam, Epic y Riot aparecen solos. Los demás se leen de una carpeta con sus accesos directos, o se añaden uno a uno."),
+            (Programs, "Programas de acceso rápido", "Marca los que usas a menudo. Irán juntos en la pestaña Programas."),
+            (Folders, "Documentos y carpetas", "Cada carpeta que marques será una pestaña con lo que tenga dentro. Tus archivos no se mueven."),
+            (Notes, "Notas y tareas", "Dos pestañas para escribir sin abrir otro programa."),
+            (Ready, "Todo listo", "Elige dónde va la barra. Lo demás se cambia cuando quieras en Personalizar."),
+        ];
+
+        _skip = Big("Saltar la guía", Close);
+        _back = Big("Atrás", () => Go(_step - 1));
+        _next = Big("Siguiente", Next);
+        _next.Paint(BackgroundProperty, "GlassInk").Paint(ForegroundProperty, "GlassOnInk");
+        _next.MinWidth = 132;
+        _skip.Margin = new Thickness(-20, 0, 0, 0);
+        _next.IsDefault = true;
+        _back.Margin = new Thickness(0, 0, 6, 0);
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { _back, _next } };
+        DockPanel.SetDock(right, Dock.Right);
+        var foot = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 16, 0, 0), Children = { right, _skip } };
+        for (var i = 0; i < _steps.Length; i++) _marks.Children.Add(new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(i == 0 ? 0 : 3, 0, i == _steps.Length - 1 ? 0 : 3, 0) });
+        foreach (var top in new FrameworkElement[] { _marks, _head }) DockPanel.SetDock(top, Dock.Top);
+        DockPanel.SetDock(foot, Dock.Bottom);
+        Body.Children.Add(new DockPanel { Children = { _marks, _head, foot, _page } });
+
+        _hub.GamesChanged += OnGames;
+        // However it ends, it is not offered again; it stays in Personalizar.
+        Closed += (_, _) => { _hub.GamesChanged -= OnGames; if (_hub.Settings.WelcomePending) _hub.ChangeSettings(s => s.WelcomePending = false); };
+        _ = FindProgramsAsync();
+        Go(0);
+    }
+
+    private static Button Big(string text, Action click)
+    {
+        var button = Ui.Press(text, text, click);
+        (button.Height, button.Padding) = (44, new Thickness(20, 0, 20, 0));
+        return button;
+    }
+
+    private static Button Quiet(string text, Action click)
+    {
+        var button = Big(text, click);
+        (button.Height, button.Margin) = (40, new Thickness(0, 0, 8, 0));
+        return button.Paint(BackgroundProperty, "GlassFill");
+    }
+
+    public int Step => _step;
+    public int Steps => _steps.Length;
+
+    public void Go(int step)
+    {
+        _step = Math.Clamp(step, 0, _steps.Length - 1);
+        var (make, title, text) = _steps[_step];
+        for (var i = 0; i < _marks.Children.Count; i++) ((Border)_marks.Children[i]).Paint(BackgroundProperty, i <= _step ? "GlassInk" : "GlassFill2");
+        AutomationProperties.SetName(_marks, $"Paso {_step + 1} de {_steps.Length}");
+        _head.Children.Clear();
+        _head.Children.Add(Ui.Words(title, 27, weight: FontWeights.Medium));
+        var words = Ui.Words(text, 15.5, "GlassSoft");
+        words.Margin = new Thickness(0, 6, 0, 20);
+        _head.Children.Add(words);
+        _back.Visibility = _step == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _skip.Visibility = _step == _steps.Length - 1 ? Visibility.Collapsed : Visibility.Visible;
+        var label = _step == 0 ? "Empezar" : _step == _steps.Length - 1 ? "Terminar" : "Siguiente";
+        _next.Content = label;
+        AutomationProperties.SetName(_next, label);
+        Show(make());
+    }
+
+    private void Show(UIElement page)
+    {
+        _page.Content = page;
+        if (!_hub.Settings.Animations) return;
+        page.Opacity = 0;
+        Ui.Fade(page, 1, 240, 0, true);
+    }
+
+    private void Next()
+    {
+        if (_step < _steps.Length - 1) { Go(_step + 1); return; }
+        var plan = new WelcomePlan { Board = _board, Tasks = _tasks };
+        plan.Programs.AddRange((_found ?? []).Select(p => p.Path).Concat(_ownPrograms).Where(_programs.Contains));
+        plan.Folders.AddRange(ChosenFolders());
+        _hub.EditLayout(s => plan.Apply(s, _hub.Data));
+        Close();
+    }
+
+    // ---- Steps ----
+
+    private UIElement Hello()
+    {
+        var rows = new StackPanel();
+        void Row(string glyph, string title, string text)
+        {
+            var plate = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 0, 18, 0), Child = Ui.Icon(glyph, 27, 1.5) }.Paint(BackgroundProperty, "GlassFill");
+            plate.Paint(System.Windows.Documents.TextElement.ForegroundProperty, "GlassInk");
+            DockPanel.SetDock(plate, Dock.Left);
+            var words = Ui.Words(text, 14.5, "GlassSoft");
+            words.Margin = new Thickness(0, 3, 0, 0);
+            rows.Children.Add(new DockPanel { Margin = new Thickness(0, 6, 0, 18), Children = { plate, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Words(title, 16.5, weight: FontWeights.Medium), words } } } });
+        }
+        Row(Ui.PointerIcon, "Pasa el cursor por la barra", "En reposo solo muestra la hora. Al acercarte se abre con tus pestañas.");
+        Row(Ui.PlusIcon, "Arrastra lo que quieras", "Suelta archivos, programas o carpetas sobre una pestaña para añadirlos.");
+        Row(Ui.SearchIcon, "Busca en todo", "Con Ctrl + Alt + Espacio, desde cualquier programa.");
+        Row(Ui.TuneIcon, "Hazla tuya", "Lugar, tamaño, cristal y widgets se cambian en Personalizar.");
+        return rows;
+    }
+
+    private void OnGames()
+    {
+        // Covers arrive one by one; only this step shows them.
+        if (_step == 1) _page.Content = Games();
+    }
+
+    private UIElement Games()
+    {
+        var stamp = ++_covers;
+        var panel = new StackPanel();
+        var games = _hub.Games.Where(g => !g.IsUtility && !g.Hidden).ToList();
+        var waiting = !_hub.Scanned || _scanning;
+        var count = Ui.Words(waiting ? "Buscando juegos…" : games.Count switch { 0 => "Todavía no hay juegos", 1 => "1 juego encontrado", _ => $"{games.Count} juegos encontrados" }, 17, weight: FontWeights.Medium);
+        AutomationProperties.SetLiveSetting(count, AutomationLiveSetting.Polite);
+        panel.Children.Add(count);
+        var from = string.Join("   ", games.GroupBy(g => g.Platform).OrderByDescending(g => g.Count()).Select(g => $"{(g.Key == GamePlatform.Standalone ? "Otros" : Text.Platform(g.Key))}: {g.Count()}"));
+        if (from.Length > 0) { var words = Ui.Words(from, 14.5, "GlassSoft"); words.Margin = new Thickness(0, 4, 0, 0); panel.Children.Add(words); }
+
+        var covers = new WrapPanel { Height = 126, Margin = new Thickness(0, 16, 0, 0), ClipToBounds = true };
+        foreach (var game in games.OrderBy(g => g.Artwork.Cover is null).Take(7)) covers.Children.Add(Cover(game, stamp));
+        if (games.Count > 0) panel.Children.Add(covers);
+
+        var folder = Ui.Words(_hub.GamesFolder + (Directory.Exists(_hub.GamesFolder) ? "" : "  (no existe todavía)"), 14.5, "GlassSoft");
+        (folder.TextWrapping, folder.TextTrimming, folder.ToolTip) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, _hub.GamesFolder);
+        folder.Margin = new Thickness(0, 3, 0, 12);
+        panel.Children.Add(Heading("Carpeta de juegos sueltos", 20));
+        panel.Children.Add(folder);
+        panel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                Quiet("Elegir carpeta…", () => { if (Menus.PickFolder(Directory.Exists(_hub.GamesFolder) ? _hub.GamesFolder : null) is { } chosen) _ = UseFolderAsync(chosen); }),
+                Quiet("Añadir un juego…", () => { foreach (var file in Menus.PickFiles(Menus.ProgramFiles) ?? []) _hub.AddManual(Menus.TitleOf(file), file, null); _ = _hub.CompleteCoversAsync(); }),
+            },
+        });
+        var online = Toggle("Buscar carátulas que falten en internet", _hub.Settings.AutoCovers, v => { _hub.ChangeSettings(s => s.AutoCovers = v); if (v) _ = _hub.CompleteCoversAsync(); });
+        online.Margin = new Thickness(0, 14, 0, 0);
+        panel.Children.Add(online);
+        panel.Children.Add(Ui.Words("Solo se envía el título del juego a las tiendas de Steam y Microsoft.", 13.5, "GlassSoft"));
+        return Scroller(panel);
+    }
+
+    private Border Cover(HubGame game, int stamp)
+    {
+        var name = Ui.Words(game.Title, 11.5);
+        (name.TextAlignment, name.VerticalAlignment, name.Margin, name.TextTrimming) = (TextAlignment.Center, VerticalAlignment.Center, new Thickness(6), TextTrimming.CharacterEllipsis);
+        var card = new Border { Width = 82, Height = 123, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 11, 8), Child = name, ToolTip = game.Title }.Paint(BackgroundProperty, "GlassFill");
+        _ = Draw();
+        return card;
+
+        async Task Draw()
+        {
+            if (await Images.LoadAsync(game.Artwork.Cover, 164) is not { } image || stamp != _covers) return;
+            card.Background = Ui.Frozen(new ImageBrush(image) { Stretch = Stretch.UniformToFill });
+            card.Child = null;
+        }
+    }
+
+    private async Task UseFolderAsync(string folder)
+    {
+        _hub.ChangeSettings(s => s.GamesFolder = folder);
+        _scanning = true;
+        OnGames();
+        try { await _hub.RescanAsync(); }
+        finally { _scanning = false; OnGames(); }
+    }
+
+    private async Task FindProgramsAsync()
+    {
+        var mine = _hub.Settings.Sections.SelectMany(s => s.Items).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Games already have their own tab.
+        var folder = _hub.GamesFolder;
+        var found = await Task.Run(() => ProgramFinder.Find().Where(p => !mine.Contains(p.Path) && !p.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)).ToList());
+        _found = found;
+        if (_step == 2) _page.Content = Programs();
+    }
+
+    private UIElement Programs()
+    {
+        var tiles = new WrapPanel();
+        var count = Ui.Words("", 14.5, "GlassSoft");
+        var box = new TextBox { Style = Ui.Look("GlassBox"), Text = _filter };
+        AutomationProperties.SetName(box, "Filtrar programas");
+        var hint = Ui.Words("Filtrar programas", 15, "GlassSoft");
+        (hint.IsHitTestVisible, hint.VerticalAlignment, hint.Margin) = (false, VerticalAlignment.Center, new Thickness(15, 0, 0, 0));
+        var other = Quiet("Elegir otro…", () =>
+        {
+            foreach (var file in Menus.PickFiles(Menus.ProgramFiles) ?? [])
+            {
+                if (!_ownPrograms.Contains(file, StringComparer.OrdinalIgnoreCase)) _ownPrograms.Insert(0, file);
+                _programs.Add(file);
+            }
+            Fill();
+        });
+        (other.Height, other.Margin) = (42, new Thickness(8, 0, 0, 0));
+        DockPanel.SetDock(other, Dock.Right);
+        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 12), Children = { other, new Grid { Children = { box, hint } } } };
+        DockPanel.SetDock(top, Dock.Top);
+        count.Margin = new Thickness(0, 10, 0, 0);
+        AutomationProperties.SetLiveSetting(count, AutomationLiveSetting.Polite);
+        DockPanel.SetDock(count, Dock.Bottom);
+        box.TextChanged += (_, _) => { _filter = box.Text; Fill(); };
+        Fill();
+        return new DockPanel { Children = { top, count, Scroller(tiles) } };
+
+        void Fill()
+        {
+            hint.Visibility = _filter.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+            tiles.Children.Clear();
+            var wanted = Library.Fold(_filter.Trim());
+            foreach (var program in _ownPrograms.Select(p => new FoundProgram(Menus.TitleOf(p), p, true)).Concat(_found ?? []))
+                if (Library.Fold(program.Title).Contains(wanted, StringComparison.Ordinal)) tiles.Children.Add(ProgramTile(program, Count));
+            if (tiles.Children.Count == 0) tiles.Children.Add(Ui.Words(_found is null ? "Buscando programas…" : "No hay ninguno con ese nombre. Usa «Elegir otro» para buscarlo tú.", 15, "GlassSoft"));
+            Count();
+        }
+        void Count() => count.Text = _programs.Count switch { 0 => "Ninguno marcado. También puedes añadirlos después.", 1 => "1 marcado", _ => $"{_programs.Count} marcados" };
+    }
+
+    private ToggleButton ProgramTile(FoundProgram program, Action changed)
+    {
+        var picture = new Border { Width = 40, Height = 40, Margin = new Thickness(0, 4, 0, 7) };
+        var name = Ui.Words(program.Title, 12.5);
+        (name.TextAlignment, name.TextTrimming, name.Height, name.LineHeight, name.LineStackingStrategy) = (TextAlignment.Center, TextTrimming.CharacterEllipsis, 32, 15.5, LineStackingStrategy.BlockLineHeight);
+        var tile = new ToggleButton { Style = Ui.Look("PickTile"), Width = 122, Height = 104, Margin = new Thickness(0, 0, 8, 8), IsChecked = _programs.Contains(program.Path), ToolTip = program.Title, Content = new StackPanel { Children = { picture, name } } };
+        AutomationProperties.SetName(tile, program.Title);
+        tile.Click += (_, _) => { if (tile.IsChecked == true) _programs.Add(program.Path); else _programs.Remove(program.Path); changed(); };
+        // Hundreds of icons are only asked for as they come into view.
+        tile.Loaded += async (_, _) =>
+        {
+            if (picture.Child is not null || await Pictures.IconAsync(program.Path) is not { } icon) return;
+            var image = new Image { Source = icon };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            picture.Child = image;
+        };
+        return tile;
+    }
+
+    private static IEnumerable<(string Name, string Path, string Sign)> KnownFolders()
+    {
+        static string Of(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
+        (string, string, string)[] all =
+        [
+            ("Documentos", Of(Environment.SpecialFolder.MyDocuments), "documento"),
+            ("Descargas", Path.Combine(Of(Environment.SpecialFolder.UserProfile), "Downloads"), "carpeta"),
+            ("Escritorio", Of(Environment.SpecialFolder.DesktopDirectory), "pantalla"),
+            ("Imágenes", Of(Environment.SpecialFolder.MyPictures), "camara"),
+            ("Música", Of(Environment.SpecialFolder.MyMusic), "musica"),
+            ("Vídeos", Of(Environment.SpecialFolder.MyVideos), "camara"),
+        ];
+        return all.Where(f => Directory.Exists(f.Item2));
+    }
+
+    private static string NameOf(string folder) => Path.GetFileName(folder) is { Length: > 0 } name ? name : folder;
+
+    private IEnumerable<(string Name, string Path, string Sign)> AllFolders() => KnownFolders().Concat(_ownFolders.Select(p => (NameOf(p), p, "carpeta")));
+
+    private IEnumerable<(string Path, string Name)> ChosenFolders() =>
+        AllFolders().Where(f => _folders.Contains(f.Path) && !WelcomePlan.Shows(_hub.Settings, f.Path)).Select(f => (f.Path, f.Name));
+
+    private UIElement Folders()
+    {
+        var rows = new StackPanel();
+        foreach (var (name, path, sign) in AllFolders())
+        {
+            var shown = WelcomePlan.Shows(_hub.Settings, path);
+            rows.Children.Add(Choice(Signs.All.First(s => s.Id == sign).Data, name, shown ? "Ya tiene su pestaña" : path, shown || _folders.Contains(path), v => { if (v) _folders.Add(path); else _folders.Remove(path); }, !shown));
+        }
+        var other = Quiet("Elegir otra carpeta…", () =>
+        {
+            if (Menus.PickFolder() is not { } folder) return;
+            if (!KnownFolders().Any(f => string.Equals(f.Path, folder, StringComparison.OrdinalIgnoreCase)) && !_ownFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) _ownFolders.Add(folder);
+            _folders.Add(folder);
+            _page.Content = Folders();
+        });
+        (other.HorizontalAlignment, other.Margin) = (HorizontalAlignment.Left, new Thickness(0, 6, 0, 0));
+        rows.Children.Add(other);
+        return Scroller(rows);
+    }
+
+    private UIElement Notes()
+    {
+        var rows = new StackPanel();
+        bool board = WelcomePlan.Has(_hub.Settings, SectionKind.Board), tasks = WelcomePlan.Has(_hub.Settings, SectionKind.Tasks);
+        rows.Children.Add(Choice(Signs.All.First(s => s.Id == "tablero").Data, "Tablero", board ? "Ya tienes uno" : "Notas, claves y dibujos, colocados donde quieras.", board || _board, v => _board = v, !board));
+        rows.Children.Add(Choice(Signs.All.First(s => s.Id == "tareas").Data, "Tareas", tasks ? "Ya tienes una lista" : "Lo que toca hoy, para ir marcándolo. Lo pendiente pasa solo al día siguiente.", tasks || _tasks, v => _tasks = v, !tasks));
+        var note = Ui.Words("Las claves se guardan cifradas con tu cuenta de Windows y nada de esto sale de tu PC. Puedes crear más tableros y listas con el botón + de la barra.", 14.5, "GlassSoft");
+        note.Margin = new Thickness(0, 10, 0, 0);
+        rows.Children.Add(note);
+        return rows;
+    }
+
+    private UIElement Ready()
+    {
+        var rows = new StackPanel();
+        var main = _hub.Settings.Docks.First(d => d.Id == "main");
+        var grid = new UniformGrid { Rows = 1 };
+        foreach (var (name, edge) in new[] { ("Abajo", DockEdge.Bottom), ("Arriba", DockEdge.Top), ("Izquierda", DockEdge.Left), ("Derecha", DockEdge.Right) })
+        {
+            var option = new RadioButton { Content = name, GroupName = "place", Style = Ui.Look("Segment"), IsChecked = main.Edge == edge };
+            AutomationProperties.SetName(option, "Lugar de la barra: " + name);
+            option.Click += (_, _) => _hub.ChangeSettings(_ => main.Edge = edge);
+            grid.Children.Add(option);
+        }
+        rows.Children.Add(Heading("Lugar de la barra", 0));
+        rows.Children.Add(new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(3), Margin = new Thickness(0, 8, 0, 14), Child = grid }.Paint(BackgroundProperty, "GlassFill"));
+        rows.Children.Add(Toggle("Abrir con Windows", _hub.StartsWithWindows, v => _hub.StartsWithWindows = v));
+
+        List<string> tabs = [];
+        if (_programs.Count > 0) tabs.Add(_programs.Count == 1 ? "Programas (1)" : $"Programas ({_programs.Count})");
+        tabs.AddRange(ChosenFolders().Select(f => f.Name));
+        if (_board && !WelcomePlan.Has(_hub.Settings, SectionKind.Board)) tabs.Add("Tablero");
+        if (_tasks && !WelcomePlan.Has(_hub.Settings, SectionKind.Tasks)) tabs.Add("Tareas");
+        rows.Children.Add(Heading("Pestañas que se añadirán", 16));
+        var list = Ui.Words(tabs.Count > 0 ? string.Join(", ", tabs) : "Ninguna por ahora. Se crean con el botón + de la barra.", 15, "GlassSoft");
+        list.Margin = new Thickness(0, 4, 0, 0);
+        rows.Children.Add(list);
+        rows.Children.Add(Heading("Para volver aquí", 20));
+        var again = Ui.Words("La guía se repite desde Personalizar > Uso.", 15, "GlassSoft");
+        again.Margin = new Thickness(0, 4, 0, 0);
+        rows.Children.Add(again);
+        return Scroller(rows);
+    }
+
+    // ---- Pieces ----
+
+    private static TextBlock Heading(string text, double above)
+    {
+        var title = Ui.Words(text, 15.5, weight: FontWeights.Medium);
+        title.Margin = new Thickness(0, above, 0, 0);
+        return title;
+    }
+
+    private static CheckBox Toggle(string label, bool value, Action<bool> changed)
+    {
+        var box = new CheckBox { Content = label, IsChecked = value, Style = Ui.Look("Switch") };
+        box.Click += (_, _) => changed(box.IsChecked == true);
+        return box;
+    }
+
+    private static CheckBox Choice(string glyph, string title, string text, bool value, Action<bool> changed, bool enabled)
+    {
+        var icon = Ui.Icon(glyph, 26, 1.5);
+        icon.Margin = new Thickness(2, 0, 16, 0);
+        DockPanel.SetDock(icon, Dock.Left);
+        var words = Ui.Words(text, 13.5, "GlassSoft");
+        (words.TextTrimming, words.Margin) = (TextTrimming.CharacterEllipsis, new Thickness(0, 2, 0, 0));
+        var box = Toggle("", value, changed);
+        box.Content = new DockPanel { Children = { icon, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Words(title, 15.5, weight: FontWeights.Medium), words } } } };
+        (box.MinHeight, box.IsEnabled) = (62, enabled);
+        AutomationProperties.SetName(box, title);
+        return box;
+    }
+}

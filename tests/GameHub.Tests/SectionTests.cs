@@ -143,6 +143,28 @@ public class SectionTests
     }
 
     [Fact]
+    public void A_chosen_sort_keeps_pinned_first_and_broken_last()
+    {
+        HubItem[] items =
+        [
+            Item("b.pdf", day: 2), Item("a.txt", day: 3), Item("c.pdf", day: 1), Item("z", day: 4, folder: true),
+            Item("fijo.txt", day: 1) with { Pinned = true }, Item("0.lnk", day: 9) with { Missing = true },
+        ];
+        // An item added by hand has no privilege once a sort is chosen.
+        var section = Section(items: [items[2].Path]);
+        string Sorted(ItemSort sort)
+        {
+            section.Sort = sort;
+            return string.Join(" ", ItemLibrary.InSection(items, section).Select(i => i.Title));
+        }
+
+        Assert.Equal("fijo.txt z a.txt b.pdf c.pdf 0.lnk", Sorted(ItemSort.Name));
+        Assert.Equal("fijo.txt z a.txt b.pdf c.pdf 0.lnk", Sorted(ItemSort.Newest));
+        Assert.Equal("fijo.txt c.pdf b.pdf a.txt z 0.lnk", Sorted(ItemSort.Oldest));
+        Assert.Equal("fijo.txt z b.pdf c.pdf a.txt 0.lnk", Sorted(ItemSort.Type));
+    }
+
+    [Fact]
     public void Search_needs_every_word_and_prefers_title_starts()
     {
         var cv = Item("Hoja de vida Inglés");

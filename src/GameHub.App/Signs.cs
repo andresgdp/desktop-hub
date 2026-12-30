@@ -21,6 +21,8 @@ public static class Signs
         ("estrella", "Estrella", "M12,3.5 L14.6,9 L20.5,9.7 L16.1,13.8 L17.3,19.7 L12,16.8 L6.7,19.7 L7.9,13.8 L3.5,9.7 L9.4,9 Z"),
         ("corazon", "Corazón", "M12,19.5 C5.5,15.3 3.5,12.2 3.5,9.2 A4.4,4.4 0 0 1 12,7.6 A4.4,4.4 0 0 1 20.5,9.2 C20.5,12.2 18.5,15.3 12,19.5 Z"),
         ("rayo", "Rayo", "M13,3 L5,13.5 H11 L10,21 L19,10 H12.5 Z"),
+        ("tablero", "Tablero", Ui.NoteIcon),
+        ("tareas", "Tareas", "M4,7.5 L5.7,9.2 L9,5.8 M12.5,7.5 H20 M4,16.5 L5.7,18.2 L9,14.8 M12.5,16.5 H20"),
     ];
 
     private static readonly (string Word, string Id)[] Hints =
@@ -34,6 +36,8 @@ public static class Signs
     {
         if (section.Icon is { } chosen && All.Any(s => s.Id == chosen)) return chosen;
         if (section.Kind == SectionKind.Games) return "mando";
+        if (section.Kind == SectionKind.Board) return "tablero";
+        if (section.Kind == SectionKind.Tasks) return "tareas";
         var name = Library.Fold(section.Name);
         return Hints.FirstOrDefault(h => name.Contains(h.Word, StringComparison.Ordinal)).Id ?? "carpeta";
     }

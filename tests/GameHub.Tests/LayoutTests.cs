@@ -172,7 +172,7 @@ public class LayoutTests
         Assert.Equal(0, Layout.AddPaths(s, data, "nada", [inside]));
 
         var items = Visible();
-        Layout.MoveItem(s, items[2], -5);
+        Layout.Arrange(s, section.Id, items.Select(i => i.Id), items[2].Id, -5);
         Assert.Equal(["c", "a", "b"], Visible().Select(i => i.Title));
 
         foreach (var item in Visible()) Layout.RemoveItem(s, item);
@@ -188,7 +188,60 @@ public class LayoutTests
         section.Items.Clear();
         Layout.RemoveItem(s, Assert.Single(Visible()));
         Assert.Empty(Visible());
-        Layout.MoveItem(s, items[0], 1);
+        Assert.DoesNotContain(items[0].Id, section.Order);
+    }
+
+    [Fact]
+    public void Arranged_order_rules_until_it_is_cleared()
+    {
+        var (s, data) = (new HubSettings(), new HubData());
+        Layout.Ensure(s);
+        var section = Layout.AddSection(s, "Trabajo");
+        HubItem Make(string name) => new() { Id = "item:" + name, Title = name, SectionId = section.Id, Path = @"C:\none\" + name };
+        List<HubItem> all = [Make("a"), Make("b"), Make("c"), Make("d")];
+        List<string> Ids() => ItemLibrary.InSection(ItemLibrary.Merge(all, data), section).ConvertAll(i => i.Id[5..]);
+        void Move(string id, int by) => Layout.Arrange(s, section.Id, Ids().Select(x => "item:" + x), "item:" + id, by);
+
+        Move("d", -2);
+        Assert.Equal(["a", "d", "b", "c"], Ids());
+
+        // Something new goes last, and what is away for a while comes back to its place.
+        var d = all[3];
+        all.Remove(d);
+        all.Insert(0, Make("0"));
+        Assert.Equal(["a", "b", "c", "0"], Ids());
+        Move("0", -1);
+        all.Add(d);
+        Assert.Equal(["a", "d", "b", "0", "c"], Ids());
+
+        Layout.Pin(s, data, Make("c"), true);
+        Assert.Equal(["c", "a", "d", "b", "0"], Ids());
+        Move("c", 1);
+        Assert.Equal(["a", "c", "d", "b", "0"], Ids());
+
+        section.Order.Clear();
+        Assert.Equal(["c", "0", "a", "b", "d"], Ids());
+        Layout.Arrange(s, section.Id, ["item:a"], "item:nada", 1);
+        Layout.Arrange(s, "nada", ["item:a"], "item:a", 1);
+        Assert.Empty(section.Order);
+    }
+
+    [Fact]
+    public void Games_can_be_arranged_too()
+    {
+        var s = Settled();
+        HubGame Make(string id, bool favorite = false) => new()
+        {
+            Id = id, Title = id, Platform = GamePlatform.Standalone, State = InstallState.Ready, Favorite = favorite,
+            Launch = new LaunchSpec(LaunchKind.Executable, id), Artwork = new Artwork(),
+        };
+        List<HubGame> games = [Make("a"), Make("b", favorite: true), Make("c")];
+        List<string> Ids() => Library.InSection(games, s.Sections[0], SortMode.Name).ConvertAll(g => g.Id);
+
+        Assert.Equal(["b", "a", "c"], Ids());
+        Layout.Arrange(s, "games", Ids(), "c", -2);
+        games.Add(Make("0"));
+        Assert.Equal(["c", "b", "a", "0"], Ids());
     }
 
     [Fact]

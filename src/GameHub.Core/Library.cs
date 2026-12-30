@@ -126,6 +126,10 @@ public static class Library
         }).ToList();
     }
 
+    /// <summary>The games of a bar: as the user arranged them, or favorites first and then as <paramref name="sort"/> says.</summary>
+    public static List<HubGame> InSection(IEnumerable<HubGame> games, HubSection section, SortMode sort) =>
+        Layout.InOrder(Query(games, new LibraryFilter(), sort).OrderByDescending(g => g.Favorite), section, g => g.Id, g => g.Favorite);
+
     /// <summary>Lowercase letters and digits only, without accents: "R.E.P.O." matches "repo".</summary>
     public static string Fold(string text)
     {

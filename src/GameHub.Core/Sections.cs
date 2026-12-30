@@ -1,8 +1,11 @@
 namespace GameHub.Core;
 
-public enum SectionKind { Games, Items }
+/// <summary>Boards and task lists hold what the user writes; see <see cref="NotesData"/>.</summary>
+public enum SectionKind { Games, Items, Board, Tasks }
 /// <summary><see cref="Page"/> draws a document as a sheet.</summary>
 public enum ItemLook { Icon, Page }
+/// <summary>How the items of a section are sorted until they are arranged by hand. Dates are those of the files.</summary>
+public enum ItemSort { Auto, Name, Newest, Oldest, Type }
 public enum DockEdge { Bottom, Top, Left, Right }
 public enum DockShape { Bar, Drop, Line }
 public enum WidgetKind { Clock, Date, Weather, Moon, Greeting, Music, Memory }
@@ -13,7 +16,7 @@ public enum GlassMotion { Calm, Liquid, Elastic }
 /// <summary>How a bar or a tab says what it holds.</summary>
 public enum SignLook { Icon, Name, Both, None }
 
-/// <summary>A section the user defines: games, or the items of some folders plus others added by hand.</summary>
+/// <summary>A section the user defines: games, the items of some folders plus others added by hand, a board or a list of tasks.</summary>
 public sealed class HubSection
 {
     public required string Id { get; set; }
@@ -29,6 +32,10 @@ public sealed class HubSection
     public List<string> Items { get; set; } = [];
     /// <summary>Paths of its folders that the user does not want in this section.</summary>
     public List<string> Removed { get; set; } = [];
+    /// <summary>Ids of its items or games as the user arranged them. Empty leaves the one of <see cref="Sort"/>.</summary>
+    public List<string> Order { get; set; } = [];
+    /// <summary>Only for items; games follow the setting they share with the library.</summary>
+    public ItemSort Sort { get; set; }
     public bool Visible { get; set; } = true;
     public string DockId { get; set; } = "main";
 }

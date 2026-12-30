@@ -22,12 +22,13 @@ public static class Layout
         Tidy(s);
     }
 
-    public static HubSection AddSection(HubSettings s, string name, string dockId = Main)
+    public static HubSection AddSection(HubSettings s, string name, string dockId = Main, SectionKind kind = SectionKind.Items)
     {
         var section = new HubSection
         {
             Id = Guid.NewGuid().ToString("N"),
             Name = string.IsNullOrWhiteSpace(name) ? "Nueva sección" : name.Trim(),
+            Kind = kind,
             DockId = s.Docks.Any(d => d.Id == dockId) ? dockId : Main,
         };
         s.Sections.Add(section);
@@ -96,6 +97,7 @@ public static class Layout
     {
         if (Find(s, item.SectionId) is not { } section) return;
         section.Items.RemoveAll(p => Same(p, item.Path));
+        section.Order.RemoveAll(id => SameId(id, item.Id));
         // A folder would list it again, so the section has to remember it.
         if ((!item.AddedByHand || ComesFromFolder(section, item.Path)) && !section.Removed.Any(p => Same(p, item.Path))) section.Removed.Add(item.Path);
     }
@@ -111,11 +113,44 @@ public static class Layout
         return true;
     }
 
-    public static void MoveItem(HubSettings s, HubItem item, int by)
+    /// <summary>
+    /// Moves one thing of a section, given the ids as they are shown, and keeps the whole order from then on.
+    /// Works the same for items and games.
+    /// </summary>
+    public static void Arrange(HubSettings s, string sectionId, IEnumerable<string> shown, string id, int by)
     {
-        if (Find(s, item.SectionId) is not { } section) return;
-        var at = section.Items.FindIndex(p => Same(p, item.Path));
-        if (at >= 0) Move(section.Items, at, by);
+        if (Find(s, sectionId) is not { } section) return;
+        var order = shown.ToList();
+        var at = order.FindIndex(x => SameId(x, id));
+        if (at < 0) return;
+        Move(order, at, by);
+        // What is not shown now, such as a file of an unplugged drive, keeps its place after the one before it.
+        for (var i = 0; i < section.Order.Count; i++)
+        {
+            var away = section.Order[i];
+            if (order.Any(x => SameId(x, away))) continue;
+            order.Insert(i == 0 ? 0 : order.FindIndex(x => SameId(x, section.Order[i - 1])) + 1, away);
+        }
+        section.Order = order;
+    }
+
+    /// <summary>
+    /// Puts a list that comes in automatic order in the one the user arranged. What is new goes at the end,
+    /// or at the beginning when <paramref name="first"/> says so.
+    /// </summary>
+    public static List<T> InOrder<T>(IEnumerable<T> automatic, HubSection section, Func<T, string> id, Func<T, bool> first)
+    {
+        if (section.Order.Count == 0) return automatic.ToList();
+        var places = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var x in section.Order) places.TryAdd(x, places.Count);
+        return automatic.OrderBy(x => places.TryGetValue(id(x), out var at) ? at : first(x) ? -1 : int.MaxValue).ToList();
+    }
+
+    /// <summary>Pins an item to the beginning, or lets it go, also where the user arranged the order.</summary>
+    public static void Pin(HubSettings s, HubData data, HubItem item, bool pinned)
+    {
+        data.ItemFor(item.Id).Pinned = pinned;
+        if (pinned) foreach (var section in s.Sections) section.Order.RemoveAll(id => SameId(id, item.Id));
     }
 
     private static HubSection Games() => new() { Id = "games", Name = "Juegos", Kind = SectionKind.Games };
@@ -145,6 +180,8 @@ public static class Layout
 
     private static bool Same(string entry, string path) =>
         string.Equals(SectionScanner.Normalize(entry) ?? entry, path, StringComparison.OrdinalIgnoreCase);
+
+    private static bool SameId(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private static bool ComesFromFolder(HubSection section, string path)
     {

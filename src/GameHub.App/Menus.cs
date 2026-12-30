@@ -12,6 +12,22 @@ public static class Menus
 {
     private const string ImageFiles = "Imágenes|*.png;*.jpg;*.jpeg;*.ico;*.bmp|Todos los archivos|*.*";
 
+    public const string ProgramFiles = "Programas|*.exe;*.lnk;*.url;*.bat";
+
+    /// <summary>The kinds of tab one can create, each with the name it starts with.</summary>
+    public static void Kinds(ItemsControl menu, Action<SectionKind, string> chosen)
+    {
+        foreach (var (kind, text, name, sign) in new[]
+        {
+            (SectionKind.Items, "Archivos y programas", "Nueva pestaña", "carpeta"),
+            (SectionKind.Board, "Tablero: notas, claves y dibujos", "Tablero", "tablero"),
+            (SectionKind.Tasks, "Lista de tareas", "Tareas", "tareas"),
+        })
+            menu.Item(text, () => chosen(kind, name), sign: Signs.All.First(s => s.Id == sign).Data);
+    }
+
+    public static string TitleOf(string file) => Path.GetFileNameWithoutExtension(file).Replace(" - Acceso directo", "");
+
     public static ContextMenu Item(Desk desk, HubItem item)
     {
         var hub = desk.Hub;
@@ -45,16 +61,41 @@ public static class Menus
         var icon = menu.Item("Icono");
         icon.Item("Elegir una imagen…", () => { if (PickImage() is { } file) hub.EditItem(item.Id, o => o.Icon = file); });
         icon.Item("Volver al original", () => hub.EditItem(item.Id, o => o.Icon = null), item.CustomIcon is not null);
-        menu.Item(item.Pinned ? "Dejar de fijar" : "Fijar al principio", () => hub.EditItem(item.Id, o => o.Pinned = !item.Pinned));
-        if (item.AddedByHand && !item.Pinned)
-        {
-            menu.Item("Mover antes", () => hub.EditLayout(s => Layout.MoveItem(s, item, -1)));
-            menu.Item("Mover después", () => hub.EditLayout(s => Layout.MoveItem(s, item, 1)));
-        }
+        menu.Item(item.Pinned ? "Dejar de fijar" : "Fijar al principio", () => hub.EditLayout(s => Layout.Pin(s, hub.Data, item, !item.Pinned)));
+        if (section is not null) { Steps(menu, hub, section, item.Id); SortBy(menu, hub, section); }
         return menu;
     }
 
-    public static ContextMenu Game(Desk desk, HubGame game)
+    /// <summary>Sorts a whole section. Choosing any of these replaces the order made by hand.</summary>
+    public static void SortBy(ItemsControl menu, Hub hub, HubSection section)
+    {
+        var byHand = section.Order.Count > 0;
+        var sorts = menu.Item("Ordenar por");
+        if (section.Kind == SectionKind.Games)
+        {
+            foreach (var (name, sort) in new[] { ("Jugados recientemente", SortMode.Recent), ("Nombre", SortMode.Name), ("Más jugados", SortMode.MostPlayed) })
+                sorts.Item(name, () => { hub.EditLayout(s => { s.Sort = sort; section.Order.Clear(); }); hub.Rebuild(); }, ticked: !byHand && hub.Settings.Sort == sort);
+        }
+        else
+        {
+            foreach (var (name, sort) in new[] { ("Automático", ItemSort.Auto), ("Nombre", ItemSort.Name), ("Fecha: más recientes primero", ItemSort.Newest), ("Fecha: más antiguos primero", ItemSort.Oldest), ("Tipo de archivo", ItemSort.Type) })
+                sorts.Item(name, () => hub.EditLayout(_ => { section.Sort = sort; section.Order.Clear(); }), ticked: !byHand && section.Sort == sort);
+        }
+        if (byHand) sorts.Item("A mano", enabled: false, ticked: true);
+    }
+
+    /// <summary>The same as dragging a tile, one place at a time.</summary>
+    private static void Steps(ItemsControl menu, Hub hub, HubSection section, string id)
+    {
+        var shown = hub.Shown(section);
+        var at = shown.IndexOf(id);
+        if (at < 0) return;
+        void By(int by) => hub.EditLayout(s => Layout.Arrange(s, section.Id, hub.Shown(section), id, by));
+        menu.Item("Mover antes", () => By(-1), at > 0);
+        menu.Item("Mover después", () => By(1), at < shown.Count - 1);
+    }
+
+    public static ContextMenu Game(Desk desk, HubGame game, HubSection? section = null)
     {
         var hub = desk.Hub;
         var menu = Ui.Menu();
@@ -65,6 +106,7 @@ public static class Menus
         menu.Item("Elegir carátula…", () => new CoverPicker(desk, game).Present());
         menu.Item("Cambiar nombre…", () => Ask.Text(desk, "Cambiar nombre", "Así aparecerá el juego.", game.Title, "Guardar", name => hub.Edit(game.Id, o => o.Title = name)));
         menu.Item("Más opciones en la biblioteca", () => desk.OpenLibrary(game.Id));
+        if (section is not null) { Steps(menu, hub, section, game.Id); SortBy(menu, hub, section); }
         menu.Line();
         if (game.IsManual) menu.Item("Quitar juego", () => hub.RemoveManual(game.Id));
         else menu.Item("Ocultar", () => { hub.Edit(game.Id, o => o.Hidden = true); hub.Notify($"{game.Title} está oculto. Puedes recuperarlo en la biblioteca"); });
@@ -83,7 +125,7 @@ public static class Menus
     {
         if (section.Kind == SectionKind.Games)
         {
-            menu.Item("Añadir juego…", () => { if (PickFiles("Programas|*.exe;*.lnk;*.url;*.bat") is { } files) Receive(desk, section, files); });
+            menu.Item("Añadir juego…", () => { if (PickFiles(ProgramFiles) is { } files) Receive(desk, section, files); });
             return;
         }
         OpenFolders(menu, desk, section);
@@ -118,7 +160,7 @@ public static class Menus
     {
         var hub = desk.Hub;
         var menu = Ui.Menu();
-        AddTo(menu, desk, section);
+        if (!BarPage.Suits(section)) AddTo(menu, desk, section);
         if (section.Kind == SectionKind.Items)
         {
             if (section.Folders.Count > 0)
@@ -142,7 +184,7 @@ public static class Menus
             var gone = hidden.Count + section.Removed.Count;
             if (gone > 0) menu.Item($"Recuperar lo que quitaste ({gone})", () => { foreach (var (_, o) in hidden) o.Hidden = false; hub.EditLayout(_ => section.Removed.Clear()); });
         }
-        menu.Line();
+        if (!BarPage.Suits(section)) { SortBy(menu, hub, section); menu.Line(); }
         menu.Item("Cambiar nombre…", () => Ask.Text(desk, "Cambiar nombre", "Nombre de la pestaña", section.Name, "Guardar", name => hub.EditLayout(_ => section.Name = name)));
         var signs = menu.Item("Icono de la pestaña");
         foreach (var (id, name, data) in Signs.All) signs.Item(name, () => hub.EditLayout(_ => section.Icon = id), ticked: Signs.IdFor(section) == id, sign: data);
@@ -152,7 +194,7 @@ public static class Menus
         menu.Item(alone ? "Unir a la barra principal" : "Separar en su propia barra", () => hub.EditLayout(s => { if (alone) Layout.Join(s, section.Id); else Layout.Separate(s, section.Id); }),
             alone || hub.Settings.Sections.Count(s => s.DockId == section.DockId && s.Visible) > 1);
         menu.Line();
-        menu.Item("Eliminar pestaña…", () => Ask.Confirm(desk, $"¿Eliminar «{section.Name}»?", "Los archivos, programas y juegos no se borran; solo desaparece la pestaña.", "Eliminar", () => hub.EditLayout(s => Layout.RemoveSection(s, section.Id))),
+        menu.Item("Eliminar pestaña…", () => Ask.Confirm(desk, $"¿Eliminar «{section.Name}»?", BarPage.Suits(section) ? "Se borrará para siempre todo lo que hay escrito en ella." : "Los archivos, programas y juegos no se borran; solo desaparece la pestaña.", "Eliminar", () => hub.RemoveSection(section.Id)),
             hub.Settings.Sections.Count > 1);
         return menu;
     }
@@ -175,6 +217,7 @@ public static class Menus
             hub.Notify(added switch { 0 => $"Ya estaba en {section.Name}", 1 => $"Añadido a {section.Name}", _ => $"{added} añadidos a {section.Name}" });
             return;
         }
+        if (section.Kind != SectionKind.Games) return;
         var programs = files.Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".lnk" or ".url" or ".bat").ToList();
         if (programs.Count == 0) { hub.Notify("Para añadir un juego, suelta su programa o su acceso directo"); return; }
         foreach (var file in programs) _ = AddGameAsync(desk, file, choose: programs.Count == 1);
@@ -183,7 +226,7 @@ public static class Menus
     private static async Task AddGameAsync(Desk desk, string file, bool choose)
     {
         var hub = desk.Hub;
-        var title = Path.GetFileNameWithoutExtension(file).Replace(" - Acceso directo", "");
+        var title = TitleOf(file);
         var id = hub.AddManual(title, file, null);
         hub.Notify($"{title} añadido. Buscando su carátula…");
         try
@@ -197,7 +240,7 @@ public static class Menus
         if (choose && hub.Find(id) is { } added) new CoverPicker(desk, added).Present();
     }
 
-    private static string[]? PickFiles(string filter, string? start = null)
+    public static string[]? PickFiles(string filter, string? start = null)
     {
         // Shortcuts are added as they are, with their arguments and icon.
         var dialog = new OpenFileDialog { Filter = filter, Multiselect = true, DereferenceLinks = false, Title = "Elige qué añadir", InitialDirectory = start ?? "" };

@@ -49,10 +49,17 @@ public sealed class DockWindow : Window
     private double _dressedBlur = -1;
     private DateTime _takenAt;
     private bool _doubt, _over;
+    // A board or a list in the tray, and whether the keyboard is writing on it.
+    private BarPage? _page;
+    private bool _writing;
     private bool _open, _wanted, _searching, _dragging, _light, _ordering, _retake = true;
     private int _held, _dress, _first, _selected = -1, _columns = 1, _lines = 1, _wheel;
     private string _section = "";
     private List<Tile> _tiles = [];
+    // While a tile is dragged over its own tray: where it was and where it would go. -1 when it cannot be sorted.
+    private int _from = -1, _to = -1;
+    private long _turnAt;
+    private bool _stale;
     private CellSize _cell;
     private Blob _a, _b;
 
@@ -81,18 +88,18 @@ public sealed class DockWindow : Window
             _glass.Shine(at);
         };
         MouseLeave += (_, _) => { Follow(false); _glass.Shine(null); };
-        _hover.Tick += (_, _) => { _hover.Stop(); if (_held == 0 && !_searching && !_dragging) SetOpen(_wanted); };
+        _hover.Tick += (_, _) => { if (!_wanted && _page?.Busy == true) return; _hover.Stop(); if (_held == 0 && !_searching && !_writing && !_dragging) SetOpen(_wanted); };
         _after.Tick += (_, _) => Settle();
         _message.Tick += (_, _) => { _message.Stop(); Describe(); };
         _hit.MouseLeftButtonUp += (_, _) => SetOpen(true);
         MouseRightButtonUp += (_, e) => { if (!e.Handled) BarMenu(); };
-        PreviewMouseWheel += (_, e) => { OnWheel(-e.Delta); e.Handled = true; };
+        PreviewMouseWheel += (_, e) => { if (_page is not null) return; OnWheel(-e.Delta); e.Handled = true; };
         PreviewKeyDown += OnKey;
         _box.TextChanged += (_, _) => { if (_hint is not null) _hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden; if (_searching) { _first = 0; Fill(animate: false); } };
-        Deactivated += (_, _) => { if (_searching && _held == 0) EndSearch(close: true); };
+        Deactivated += (_, _) => { if (_held > 0) return; if (_searching) EndSearch(close: true); if (_writing) { StopWriting(); Follow(IsMouseOver, force: true); } };
         DragEnter += OnDrag;
         DragOver += OnDrag;
-        DragLeave += (_, _) => Follow(false);
+        DragLeave += (_, _) => { if (!_dragging) Follow(false); };
         Drop += OnDrop;
 
         _hub.GamesChanged += Reload;
@@ -196,12 +203,24 @@ public sealed class DockWindow : Window
             : new Size(Math.Min(area.Width - 2 * Config.Gap - 80 * s, along), Math.Min(area.Height * 0.7, across));
     }
 
+    /// <summary>A board or a list has its own size; it only shrinks where the screen is too small for it.</summary>
+    private Size PageRoom(SectionKind kind)
+    {
+        var area = SystemParameters.WorkArea;
+        double s = S, gaps = 2 * Config.Gap;
+        var size = BarPage.SizeOf(kind);
+        var most = Upright ? new Size(area.Width - gaps - 310 * s, area.Height - gaps - 80 * s) : new Size(area.Width - gaps - 100 * s, area.Height - gaps - 150 * s);
+        var scale = Math.Max(0.4, Math.Min(s, Math.Min(most.Width / size.Width, most.Height / size.Height)));
+        return new Size(size.Width * scale, size.Height * scale);
+    }
+
     private void Arrange(bool animate)
     {
         double s = S, round = _hub.Settings.Glass.Round / 100;
         var config = Config;
         var area = SystemParameters.WorkArea;
         var room = Room();
+        foreach (var page in Sections.Where(BarPage.Suits).Select(x => PageRoom(x.Kind))) room = new Size(Math.Max(room.Width, page.Width), Math.Max(room.Height, page.Height));
         var upright = Upright;
 
         // The window always has the size of the fullest tray, so opening it never resizes anything.
@@ -459,14 +478,15 @@ public sealed class DockWindow : Window
             tab.HorizontalContentAlignment = Upright ? HorizontalAlignment.Left : HorizontalAlignment.Center;
             Ui.SetRound(tab, new CornerRadius(tall / 2));
             tab.MouseRightButtonUp += (_, e) => { e.Handled = true; Pop(Menus.Section(_desk, section), tab); };
-            tab.DragEnter += (_, _) => ShowSection(section.Id);
+            // A tile being sorted stays in its section.
+            tab.DragEnter += (_, _) => { if (!_dragging) ShowSection(section.Id); };
             tabs.Children.Add(tab);
         }
         PaintTabs(tabs);
 
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = Upright ? new Thickness(0, 6 * s, 0, 0) : new Thickness(6 * s, 0, 0, 0) };
         tools.Children.Add(Ui.IconPress(Ui.SearchIcon, "Buscar", BeginSearch, tall, 23 * s));
-        tools.Children.Add(Ui.IconPress(Ui.PlusIcon, "Nueva pestaña", NewSection, tall, 23 * s));
+        tools.Children.Add(Ui.IconPress(Ui.PlusIcon, "Nueva pestaña", () => { var menu = Ui.Menu(); Menus.Kinds(menu, NewSection); Pop(menu, _selector); }, tall, 23 * s));
         tools.Children.Add(Ui.IconPress(Ui.TuneIcon, "Personalizar", () => _desk.Personalize(_id), tall, 23 * s));
         var browse = new StackPanel { Orientation = tabs.Orientation, Margin = new Thickness(8 * s), HorizontalAlignment = Upright ? HorizontalAlignment.Stretch : HorizontalAlignment.Center, VerticalAlignment = Upright ? VerticalAlignment.Top : VerticalAlignment.Center, Children = { tabs, tools } };
         browse.Visibility = _searching ? Visibility.Hidden : Visibility.Visible;
@@ -505,26 +525,31 @@ public sealed class DockWindow : Window
     private void ShowSection(string id)
     {
         if (_section == id && _open) return;
+        StopWriting();
+        // What was said belongs to the tab that is left.
+        _message.Stop();
         _section = id;
         BuildSelector();
         if (_open) Fill(animate: true);
     }
 
-    private void NewSection() => Ask.Text(_desk, "Nueva pestaña", "¿Cómo se llama?", "", "Crear", name =>
+    private void NewSection(SectionKind kind, string suggested) => Ask.Text(_desk, "Nueva pestaña", "¿Cómo se llama?", kind == SectionKind.Items ? "" : suggested, "Crear", name =>
     {
         HubSection? added = null;
-        _hub.EditLayout(s => added = Layout.AddSection(s, name, _id));
+        _hub.EditLayout(s => added = Layout.AddSection(s, name, _id, kind));
         _section = added!.Id;
         Apply();
         SetOpen(true);
-        Say("Arrastra aquí archivos, programas o carpetas, o usa el botón +.");
+        if (kind == SectionKind.Items) Say("Arrastra aquí archivos, programas o carpetas, o usa el botón +.");
     });
 
     // ---- Tray ----
 
     private void Reload()
     {
-        if (_open) Fill(animate: false);
+        // The tiles cannot be replaced while one of them is being dragged.
+        if (_dragging) _stale = true;
+        else if (_open) Fill(animate: false);
     }
 
     private List<Tile> Gather()
@@ -539,9 +564,9 @@ public sealed class DockWindow : Window
                 .OrderBy(t => t.Item?.Missing == true)
                 .ThenBy(t => Library.Fold(t.Title).StartsWith(wanted, StringComparison.Ordinal) ? 0 : t.Title.Split(' ', '-', '(').Any(w => Library.Fold(w).StartsWith(wanted, StringComparison.Ordinal)) ? 1 : 2).ToList();
         }
-        if (Current is not { } section) return [];
+        if (Current is not { } section || BarPage.Suits(section)) return [];
         if (section.Kind == SectionKind.Games)
-            return [.. Library.Query(_hub.Games, new LibraryFilter(), _hub.Settings.Sort).OrderByDescending(g => g.Favorite).Select(Of), new Tile("Biblioteca", "Todos los juegos a pantalla grande", Glyph: Ui.GridIcon)];
+            return [.. Library.InSection(_hub.Games, section, _hub.Settings.Sort).Select(Of), new Tile("Biblioteca", "Todos los juegos a pantalla grande", Glyph: Ui.GridIcon)];
         return [.. ItemLibrary.InSection(_hub.Items, section).Select(Of), new Tile("Añadir", "También puedes arrastrarlo aquí", Glyph: Ui.PlusIcon)];
     }
 
@@ -551,8 +576,10 @@ public sealed class DockWindow : Window
     /// <summary>Puts the things of the section, or of the search, in the tray.</summary>
     private void Fill(bool animate)
     {
+        _from = _to = -1;
         var keep = _tiles.Count > 0 && !animate ? _first : 0;
         _tiles = Gather();
+        ShowPage();
         var search = _searching && _box.Text.Trim().Length > 0;
         var room = Room();
         _cell = Cell(search, Current, _tiles, S, _hub.Settings.Columns * _hub.Settings.Rows);
@@ -566,6 +593,7 @@ public sealed class DockWindow : Window
         // Few things make one short line; more fill the width.
         else _columns = Math.Clamp(_tiles.Count, 1, most);
         _lines = Math.Clamp(TotalLines, 1, lines);
+        if (_page is not null) (_cell, _columns, _lines) = (new CellSize(_page.Width * _pageScale, _page.Height * _pageScale, 0, 0, false), 1, 1);
         _first = Math.Clamp(keep, 0, Math.Max(0, TotalLines - _lines));
         foreach (var tile in _made.Values) _sheet.Children.Remove(tile);
         _made.Clear();
@@ -577,16 +605,51 @@ public sealed class DockWindow : Window
         Arrange(animate: true);
     }
 
+    private double _pageScale = 1;
+
+    /// <summary>
+    /// Puts the page of the current tab in the tray, or takes it away. While the tab stays the same so does its page:
+    /// the tray is filled again whenever a file or a game changes, and that must not interrupt who is writing.
+    /// </summary>
+    private void ShowPage()
+    {
+        var section = _searching && _box.Text.Trim().Length > 0 ? null : Current;
+        if (!BarPage.Suits(section)) { DropPage(); return; }
+        if (_page?.SectionId != section!.Id)
+        {
+            DropPage();
+            var size = BarPage.SizeOf(section.Kind);
+            _page = BarPage.For(this, _hub, section);
+            (_page.Width, _page.Height) = (size.Width, size.Height);
+            Canvas.SetLeft(_page, 0);
+            Canvas.SetTop(_page, 0);
+            _sheet.Children.Add(_page);
+        }
+        _pageScale = PageRoom(section.Kind).Width / _page!.Width;
+        _page.LayoutTransform = new ScaleTransform(_pageScale, _pageScale);
+    }
+
+    private void DropPage()
+    {
+        if (_page is null) return;
+        StopWriting();
+        _sheet.Children.Remove(_page);
+        _page = null;
+        _hub.SaveNotes();
+    }
+
     /// <summary>Builds the tiles of the lines in view. Those out of view do not exist until they are reached.</summary>
     private void Make(bool animate, int delay)
     {
         // One line more than what is seen, so that its pictures are ready when it arrives.
-        for (var i = _first * _columns; i < Math.Min(_tiles.Count, (_first + _lines + 1) * _columns); i++)
+        // And the last one of the line above, which comes into view when another tile takes its place.
+        for (var i = Math.Max(0, _first * _columns - 1); i < Math.Min(_tiles.Count, (_first + _lines + 1) * _columns); i++)
         {
             if (_made.ContainsKey(i)) continue;
             var tile = MakeTile(i);
-            Canvas.SetLeft(tile, i % _columns * (_cell.W + _cell.GapX));
-            Canvas.SetTop(tile, i / _columns * (_cell.H + _cell.GapY));
+            var at = Seat(i);
+            Canvas.SetLeft(tile, at.X);
+            Canvas.SetTop(tile, at.Y);
             _made[i] = tile;
             _sheet.Children.Add(tile);
             if (!animate || !Animated) continue;
@@ -646,22 +709,112 @@ public sealed class DockWindow : Window
         button.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
-            Pop(tile.Game is { } g ? Menus.Game(_desk, g) : tile.Item is { } i ? Menus.Item(_desk, i) : Current is { } section ? Menus.Section(_desk, section) : null, button);
+            Pop(tile.Game is { } g ? Menus.Game(_desk, g, _searching ? null : Current) : tile.Item is { } i ? Menus.Item(_desk, i) : Current is { } section ? Menus.Section(_desk, section) : null, button);
         };
         Point? pressed = null;
         button.PreviewMouseLeftButtonDown += (_, e) => pressed = e.GetPosition(this);
         button.PreviewMouseMove += (_, e) =>
         {
-            if (tile.Item is not { Missing: false } item || pressed is not { } from || e.LeftButton != MouseButtonState.Pressed) return;
+            if (tile.Glyph is not null || pressed is not { } from || e.LeftButton != MouseButtonState.Pressed) return;
             var by = e.GetPosition(this) - from;
             if (Math.Abs(by.X) + Math.Abs(by.Y) < 12) return;
             pressed = null;
-            _dragging = true;
-            // Never "move": dropping a document somewhere must not take it away from its folder.
-            try { DragDrop.DoDragDrop(button, new DataObject(DataFormats.FileDrop, new[] { item.Path }), DragDropEffects.Copy | DragDropEffects.Link); }
-            finally { _dragging = false; button.ReleaseMouseCapture(); Follow(IsMouseOver, force: true); }
+            Drag(button, tile, index);
         };
         return button;
+    }
+
+    // ---- Sorting ----
+
+    /// <summary>Over its own tray a tile changes place; over another program, a file is handed to it.</summary>
+    private void Drag(Button button, Tile tile, int index)
+    {
+        var data = new DataObject("DesktopHub.Tile", tile.Title);
+        // Games and broken shortcuts can be sorted, but there is no file to give away.
+        if (tile.Item is { Missing: false } item) data.SetData(DataFormats.FileDrop, new[] { item.Path });
+        var section = _searching ? null : Current;
+        if (section is not null)
+        {
+            _from = _to = index;
+            Ui.Fade(button, 0.45, 120, 0, Animated);
+        }
+        GiveFeedbackEventHandler feedback = (_, e) =>
+        {
+            if (!Sorting(PointFromScreen(Native.Cursor()))) { Shift(_from); return; }
+            Mouse.SetCursor(Cursors.SizeAll);
+            (e.UseDefaultCursors, e.Handled) = (false, true);
+        };
+        button.GiveFeedback += feedback;
+        _dragging = true;
+        var dropped = DragDropEffects.None;
+        // Never "move": dropping a document somewhere must not take it away from its folder.
+        try { dropped = DragDrop.DoDragDrop(button, data, DragDropEffects.Copy | DragDropEffects.Link); }
+        finally
+        {
+            _dragging = false;
+            button.GiveFeedback -= feedback;
+            button.ReleaseMouseCapture();
+            var by = _to - _from;
+            var moved = dropped != DragDropEffects.None && _from >= 0 && by != 0;
+            if (!moved) Shift(_from);
+            _from = _to = -1;
+            Ui.Fade(button, 1, 160, 0, Animated);
+            var id = tile.Game?.Id ?? tile.Item?.Id;
+            if (moved && section is not null && id is not null) _hub.EditLayout(s => Layout.Arrange(s, section.Id, _tiles.Select(t => t.Game?.Id ?? t.Item?.Id).OfType<string>().ToList(), id, by));
+            else if (_stale) Reload();
+            _stale = false;
+            Follow(IsMouseOver, force: true);
+        }
+    }
+
+    private bool Sorting(Point at)
+    {
+        if (!_dragging || _from < 0) return false;
+        var tray = _a.Bounds;
+        tray.Inflate(10, 10);
+        return tray.Contains(at);
+    }
+
+    /// <summary>Makes room for the dragged tile under the pointer, and turns the lines when it reaches an edge.</summary>
+    private void Sort(DragEventArgs e)
+    {
+        var y = e.GetPosition(_tray).Y;
+        var edge = 20 * S;
+        var turn = y < edge ? -1 : y > _tray.Height - edge ? 1 : 0;
+        var now = Environment.TickCount64;
+        if (turn == 0) _turnAt = now + 350;
+        else if (now >= _turnAt) { _turnAt = now + 450; ScrollTo(_first + turn); }
+
+        var at = e.GetPosition(_sheet);
+        var column = Math.Clamp((int)Math.Floor((at.X + _cell.GapX / 2) / (_cell.W + _cell.GapX)), 0, _columns - 1);
+        var line = Math.Clamp((int)Math.Floor((at.Y + _cell.GapY / 2) / (_cell.H + _cell.GapY)), _first, _first + _lines - 1);
+        // The last tile is the button.
+        Shift(Math.Clamp(line * _columns + column, 0, _tiles.Count - 2));
+    }
+
+    private void Shift(int to)
+    {
+        if (_from < 0 || to == _to) return;
+        _to = to;
+        foreach (var (i, tile) in _made)
+        {
+            var at = Seat(i);
+            Slide(tile, Canvas.LeftProperty, at.X);
+            Slide(tile, Canvas.TopProperty, at.Y);
+        }
+
+        void Slide(FrameworkElement tile, DependencyProperty side, double end)
+        {
+            if (Animated) tile.BeginAnimation(side, new DoubleAnimation(end, TimeSpan.FromMilliseconds(200)) { EasingFunction = Ui.Ease });
+            else tile.SetValue(side, end);
+        }
+    }
+
+    /// <summary>Where a tile goes, counting the room made for the one being dragged.</summary>
+    private Point Seat(int index)
+    {
+        var at = index == _from ? _to : index > _from && index <= _to && _from >= 0 ? index - 1 : index < _from && index >= _to ? index + 1 : index;
+        return new Point(at % _columns * (_cell.W + _cell.GapX), at / _columns * (_cell.H + _cell.GapY));
     }
 
     private static async Task DrawGameAsync(Grid place, HubGame game, Size size, double s)
@@ -741,7 +894,7 @@ public sealed class DockWindow : Window
     }
 
     /// <summary>The line of text: what is under the pointer, or how to go on when there is nothing.</summary>
-    private void Describe()
+    public void Describe()
     {
         if (!_open || _message.IsEnabled) return;
         _caption.FontSize = 15 * S;
@@ -762,12 +915,13 @@ public sealed class DockWindow : Window
         }
         else if (_searching && _box.Text.Trim() is { Length: > 0 } text) Soft(_tiles.Count == 0 ? $"Nada coincide con «{text}»" : "");
         else if (_searching) Soft("Escribe para buscar en todas las pestañas");
+        else if (_page is not null) Soft(_page.Hint);
         else if (Current is { Kind: SectionKind.Items } && _tiles.Count == 1) Soft(_hub.ItemErrors.Count > 0 ? "Está vacía o no se encuentra su carpeta" : "Arrastra aquí lo que quieras tener a mano");
 
         void Soft(string words) => _caption.Inlines.Add(new System.Windows.Documents.Run(words) { FontWeight = FontWeights.Normal, Foreground = (Brush)Resources["GlassSoft"] });
     }
 
-    private void Say(string message)
+    public void Say(string message)
     {
         if (!_open) return;
         _message.Stop();
@@ -842,8 +996,9 @@ public sealed class DockWindow : Window
     {
         var menu = Ui.Menu();
         menu.Item("Buscar", BeginSearch);
-        menu.Item("Nueva pestaña…", NewSection);
+        Menus.Kinds(menu.Item("Nueva pestaña"), NewSection);
         menu.Item("Abrir la biblioteca de juegos", () => _desk.OpenLibrary());
+        if (_open && !_searching && Current is { } section && !BarPage.Suits(section)) Menus.SortBy(menu, _hub, section);
         menu.Item("Volver a leer juegos y carpetas", () => { _ = _hub.RescanAsync(); _ = _hub.RescanItemsAsync(); });
         menu.Line();
         menu.Item("Personalizar…", () => _desk.Personalize(_id));
@@ -851,7 +1006,7 @@ public sealed class DockWindow : Window
         Pop(menu, _root);
     }
 
-    private void Pop(ContextMenu? menu, UIElement at)
+    public void Pop(ContextMenu? menu, UIElement at)
     {
         if (menu is null) return;
         _held++;
@@ -891,6 +1046,7 @@ public sealed class DockWindow : Window
     private void SetOpen(bool open)
     {
         if (open == _open) return;
+        if (!open) StopWriting();
         _open = open;
         _after.Stop();
         if (open)
@@ -926,6 +1082,7 @@ public sealed class DockWindow : Window
         foreach (var tile in _made.Values) _sheet.Children.Remove(tile);
         _made.Clear();
         _tiles = [];
+        DropPage();
         Order();
         LookBehind();
         _desk.TidySoon();
@@ -948,26 +1105,53 @@ public sealed class DockWindow : Window
     public void BeginSearch()
     {
         if (_searching) { EndSearch(close: true); return; }
+        StopWriting();
         _searching = true;
         _box.Text = "";
         BuildSelector();
         SetOpen(true);
         Fill(animate: false);
-        // The only moment in which the bar takes the keyboard.
+        TakeKeyboard();
+        _box.Focus();
+    }
+
+    /// <summary>The bar only takes the keyboard to search or to write on a page.</summary>
+    private void TakeKeyboard()
+    {
         var style = Native.GetWindowLongPtr(_handle, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(_handle, Native.GWL_EXSTYLE, style & ~(nint)Native.WS_EX_NOACTIVATE);
         Activate();
         Native.SetForegroundWindow(_handle);
-        _box.Focus();
+    }
+
+    private void LeaveKeyboard()
+    {
+        var style = Native.GetWindowLongPtr(_handle, Native.GWL_EXSTYLE);
+        Native.SetWindowLongPtr(_handle, Native.GWL_EXSTYLE, style | (nint)Native.WS_EX_NOACTIVATE);
+        Keyboard.ClearFocus();
+    }
+
+    /// <summary>Someone is about to write on the page: the bar stays open until they press Escape or click elsewhere.</summary>
+    public void Listen()
+    {
+        if (_writing) return;
+        if (_searching) EndSearch(close: false);
+        _writing = true;
+        TakeKeyboard();
+    }
+
+    private void StopWriting()
+    {
+        if (!_writing) return;
+        _writing = false;
+        LeaveKeyboard();
     }
 
     private void EndSearch(bool close)
     {
         if (!_searching) return;
         _searching = false;
-        var style = Native.GetWindowLongPtr(_handle, Native.GWL_EXSTYLE);
-        Native.SetWindowLongPtr(_handle, Native.GWL_EXSTYLE, style | (nint)Native.WS_EX_NOACTIVATE);
-        Keyboard.ClearFocus();
+        LeaveKeyboard();
         _box.Text = "";
         BuildSelector();
         if (close) { _wanted = false; SetOpen(false); }
@@ -994,7 +1178,13 @@ public sealed class DockWindow : Window
 
     private void OnDrag(object sender, DragEventArgs e)
     {
-        var ok = !_dragging && e.Data.GetDataPresent(DataFormats.FileDrop) && Current is not null;
+        if (Sorting(e.GetPosition(_root)))
+        {
+            (e.Effects, e.Handled) = (DragDropEffects.Link, true);
+            Sort(e);
+            return;
+        }
+        var ok = !_dragging && e.Data.GetDataPresent(DataFormats.FileDrop) && Current is not null && _page is null;
         e.Effects = ok ? DragDropEffects.Link : DragDropEffects.None;
         e.Handled = true;
         if (!ok) return;
@@ -1007,6 +1197,8 @@ public sealed class DockWindow : Window
     private void OnDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
+        // The tile itself knows where it ended up.
+        if (_dragging) e.Effects = Sorting(e.GetPosition(_root)) ? DragDropEffects.Link : DragDropEffects.None;
         if (_dragging || Current is not { } section || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
         Menus.Receive(_desk, section, files);
     }
@@ -1015,7 +1207,7 @@ public sealed class DockWindow : Window
     {
         switch (message)
         {
-            case Native.WM_MOUSEACTIVATE when !_searching:
+            case Native.WM_MOUSEACTIVATE when !_searching && !_writing:
                 handled = true;
                 return Native.MA_NOACTIVATE;
             case Native.WM_MOUSEHWHEEL when IsMouseOver:
@@ -1040,6 +1232,7 @@ public sealed class DockWindow : Window
         _hub.Notified -= Say;
         _desk.Pulse.Changed -= OnPulse;
         foreach (var t in new[] { _hover, _after, _message }) t.Stop();
+        DropPage();
         _handle = 0;
         base.OnClosed(e);
     }

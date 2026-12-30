@@ -2,6 +2,17 @@
 
 Un escritorio de Windows sin iconos. En reposo solo hay una barra de cristal que refracta el fondo de pantalla, con la hora y los widgets que elijas. Al pasar el cursor se abre y muestra juegos, programas, documentos y carpetas, en pestañas que defines tú.
 
+## Instalar
+
+Requiere Windows 10 u 11 y el SDK de .NET 10. Desde la carpeta del repositorio:
+
+```
+dotnet publish src/GameHub.App -c Release -o publish
+publish\DesktopGameHub.exe
+```
+
+La primera vez se abre una guía para elegir juegos, programas, carpetas, tablero y tareas. Se puede saltar y repetir en Personalizar > Uso.
+
 ## Uso
 
 | Acción | Cómo |
@@ -9,13 +20,23 @@ Un escritorio de Windows sin iconos. En reposo solo hay una barra de cristal que
 | Abrir la barra | Pasar el cursor por encima (o con un clic, si lo prefieres) |
 | Buscar en todo | `Ctrl+Alt+Espacio`, la lupa, o abrir la app otra vez |
 | Añadir | Arrastrar archivos, programas o carpetas a una pestaña, o el botón + |
+| Cambiar el orden de archivos, programas y juegos | Arrastrarlos dentro de su pestaña, o clic derecho > Mover antes o después |
+| Ordenar por nombre, fecha o tipo; los juegos, por recientes, nombre o más jugados | Clic derecho > Ordenar por |
 | Editar, fijar, mover a otra pestaña o quitar | Clic derecho sobre el elemento |
 | Ir a la carpeta que muestra una pestaña | Clic derecho sobre la pestaña, o el botón + |
-| Adjuntar un documento | Arrastrarlo desde la barra, o el botón de copiar |
+| Adjuntar un documento | Arrastrarlo desde la barra a otro programa, o el botón de copiar |
 | Personalizar | El icono de controles, o clic derecho en la barra |
 | Biblioteca de juegos a pantalla grande | `Ctrl+Alt+G` |
 
 Quitar algo de la barra nunca borra el archivo.
+
+El botón + crea tres tipos de pestaña:
+
+- **Archivos y programas**: lo que arrastres o lo que haya en una carpeta.
+- **Tablero**: notas, claves y dibujo a mano alzada. Las tarjetas se mueven por su parte de arriba y se ensanchan por el borde derecho.
+- **Lista de tareas**: las de cada día, para marcarlas. Lo que queda pendiente pasa solo al día siguiente; con las flechas se ven otros días.
+
+Mientras escribes, la barra no se cierra hasta pulsar `Esc` o hacer clic en otro sitio. Al eliminar un tablero o una lista sí se borra su contenido.
 
 En **Personalizar** se cambian el lugar (12 posiciones), el tamaño y la forma; los widgets (hora en siete estilos, fecha, clima, luna, saludo, música y memoria); el cristal (cinco estilos: claro, prisma, niebla, humo y sólido; transparencia, brillo, desenfoque, curvatura, arcoíris, luz, sombra, redondez, movimiento y color), y las pestañas, con nombre, icono o ambos. Cualquier pestaña puede tener su propia barra, que en reposo muestra su icono, su nombre, los dos o nada.
 
@@ -32,6 +53,8 @@ El centro del cristal claro es transparente de verdad: se ve el fondo tal cual, 
   - `Desk` reúne las barras, los atajos y el orden entre ventanas; `DockWindow` es una barra.
   - `Glass` y `Glass.hlsl` dibujan el cristal; `Wallpaper` captura el fondo, también el de Wallpaper Engine.
   - `Personalize`, `CoverPicker` y `Menus` son la edición; `Widgets`, lo que se ve en reposo.
+  - `BarPage` es la base de las pestañas para escribir: `BoardPage` (tablero) y `TasksPage` (tareas).
+  - `WelcomeGuide` es la guía de inicio.
   - `StageWindow` es la biblioteca de juegos.
 - `tests/GameHub.Tests`: pruebas. `RealMachineSmoke` lista lo que se detecta en este PC, sin modificar nada.
 - `tools`: compilar el shader (`compile-shader.py`) y dibujar el icono (`make-icon.py`).
@@ -41,7 +64,9 @@ Para añadir una plataforma, implementa `IGameDetector` y regístrala en `Librar
 
 ## Datos y privacidad
 
-Todo se guarda en `%LOCALAPPDATA%\DesktopGameHub`: `hub.json`, imágenes, miniaturas y `errors.log`.
+Todo se guarda en `%LOCALAPPDATA%\DesktopGameHub`: `hub.json`, `notes.json` (tableros y tareas), imágenes, miniaturas y `errors.log`.
+
+Las claves del tablero se cifran con tu cuenta de Windows (DPAPI): no se pueden leer en otro PC ni con otra cuenta, así que no las guardes solo aquí. Las notas y tareas se guardan sin cifrar. Al copiar una clave, queda fuera del historial del portapapeles.
 
 La app se conecta a internet para dos cosas, y ambas se pueden apagar:
 
@@ -60,5 +85,7 @@ dotnet publish src/GameHub.App -c Release -o publish
 ```
 
 Hay que cerrar la app antes de publicar.
+
+Para probar la app o la guía sin tocar tus datos, define `DESKTOPHUB_DATA` con otra carpeta antes de abrirla.
 
 Las fuentes Albert Sans, Doto e Instrument Serif se distribuyen con licencia SIL OFL; los textos están en `src/GameHub.App/Fonts`.

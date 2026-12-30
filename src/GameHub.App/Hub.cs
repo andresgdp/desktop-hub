@@ -22,6 +22,7 @@ public sealed class Hub
     private string? _lastLaunched;
     private int _ticksSinceSave;
     private bool _checking, _lookingForCovers;
+    private readonly DispatcherTimer _notesSoon = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _saveSoon = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private IReadOnlyList<HubItem> _scanned = [];
     private DateTime _itemsAt;
@@ -31,7 +32,9 @@ public sealed class Hub
     {
         _store = store;
         Data = store.Load();
+        Notes = store.LoadNotes();
         Layout.Ensure(Settings);
+        _notesSoon.Tick += (_, _) => SaveNotes();
         _saveSoon.Tick += (_, _) => Save();
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Interval };
         _timer.Tick += async (_, _) => await CheckRunningAsync();
@@ -40,6 +43,10 @@ public sealed class Hub
 
     public HubData Data { get; }
     public HubSettings Settings => Data.Settings;
+    /// <summary>Boards and tasks. Whoever changes them calls <see cref="NotesChanged"/>.</summary>
+    public NotesData Notes { get; }
+    /// <summary>The games were looked for at least once.</summary>
+    public bool Scanned { get; private set; }
     public IReadOnlyList<HubGame> Games { get; private set; } = [];
     public IReadOnlyList<string> ScanErrors { get; private set; } = [];
     public IReadOnlyList<HubItem> Items { get; private set; } = [];
@@ -70,6 +77,7 @@ public sealed class Hub
             new LibraryScanner().Scan(LibraryScanner.DefaultPaths(folder) with { SteamAccount = account }));
         _detected = result.Games;
         ScanErrors = result.Errors;
+        Scanned = true;
         Rebuild();
         await CheckRunningAsync();
         _ = CompleteCoversAsync();
@@ -112,6 +120,11 @@ public sealed class Hub
         _ = RescanItemsAsync();
     }
 
+    /// <summary>Ids of what a section shows, in its order.</summary>
+    public List<string> Shown(HubSection section) => section.Kind == SectionKind.Games
+        ? Library.InSection(Games, section, Settings.Sort).ConvertAll(g => g.Id)
+        : ItemLibrary.InSection(Items, section).ConvertAll(i => i.Id);
+
     public int AddPaths(string sectionId, IEnumerable<string> paths)
     {
         var added = 0;
@@ -133,6 +146,34 @@ public sealed class Hub
         {
             Notify($"No se pudieron guardar los cambios: {e.Message}");
         }
+    }
+
+    /// <summary>Saves the notes once the user stops writing for a moment.</summary>
+    public void NotesChanged()
+    {
+        _notesSoon.Stop();
+        _notesSoon.Start();
+    }
+
+    /// <summary>Writes the notes now if something is waiting to be saved.</summary>
+    public void SaveNotes()
+    {
+        if (!_notesSoon.IsEnabled) return;
+        _notesSoon.Stop();
+        try { _store.SaveNotes(Notes); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Notify($"No se pudieron guardar las notas: {e.Message}");
+        }
+    }
+
+    /// <summary>Removes a tab, and with it what was written there.</summary>
+    public void RemoveSection(string id)
+    {
+        EditLayout(s => Layout.RemoveSection(s, id));
+        if (Section(id) is not null) return;
+        Notes.Forget(id);
+        NotesChanged();
     }
 
     public void Edit(string id, Action<GameOverride> change)

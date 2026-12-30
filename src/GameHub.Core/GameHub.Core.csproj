@@ -2,4 +2,8 @@
   <PropertyGroup>
     <RootNamespace>GameHub.Core</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Only for the encryption of Windows; the app needs this framework anyway. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
 </Project>

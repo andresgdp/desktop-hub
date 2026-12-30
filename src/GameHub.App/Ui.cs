@@ -20,6 +20,16 @@ public static class Ui
     public const string GridIcon = "M5,5 H10 V10 H5 Z M14,5 H19 V10 H14 Z M5,14 H10 V19 H5 Z M14,14 H19 V19 H14 Z";
     public const string UpIcon = "M7,14 L12,9 L17,14";
     public const string DownIcon = "M7,10 L12,15 L17,10";
+    public const string LeftIcon = "M14,7 L9,12 L14,17";
+    public const string RightIcon = "M10,7 L15,12 L10,17";
+    public const string PointerIcon = "M6,4.5 L18.5,11 L13,12.8 L10.6,18.5 Z";
+    public const string PenIcon = "M4.5,19.5 L5.5,15.5 L16,5 L19,8 L8.5,18.5 Z M14,7 L17,10";
+    public const string EraserIcon = "M8.5,19 L4.3,14.8 A1.6,1.6 0 0 1 4.3,12.5 L12.3,4.5 A1.6,1.6 0 0 1 14.6,4.5 L19.5,9.4 A1.6,1.6 0 0 1 19.5,11.7 L12.2,19 Z M8.3,8.5 L15.5,15.7 M12.2,19 H20";
+    public const string UndoIcon = "M8.5,5 L4.5,9 L8.5,13 M4.5,9 H14.5 A5,5 0 0 1 14.5,19 H9";
+    public const string NoteIcon = "M6,4.5 H18 A1.5,1.5 0 0 1 19.5,6 V14 L14,19.5 H6 A1.5,1.5 0 0 1 4.5,18 V6 A1.5,1.5 0 0 1 6,4.5 Z M19.5,14 H14 V19.5";
+    public const string KeyIcon = "M12.5,15.5 A4,4 0 1 1 4.5,15.5 A4,4 0 1 1 12.5,15.5 M11.4,12.6 L19.5,4.5 M16,8 L19,11";
+    public const string SeeIcon = "M3,12 C6,7.5 9,6 12,6 C15,6 18,7.5 21,12 C18,16.5 15,18 12,18 C9,18 6,16.5 3,12 Z M14.5,12 A2.5,2.5 0 1 1 9.5,12 A2.5,2.5 0 1 1 14.5,12";
+    public const string HideIcon = "M3,10 C6,14 9,15.5 12,15.5 C15,15.5 18,14 21,10 M12,15.5 V19 M6.5,13.8 L4.8,16.8 M17.5,13.8 L19.2,16.8";
     public const string MoreIcon = "M6,11.4 V12.6 M12,11.4 V12.6 M18,11.4 V12.6";
 
     public static readonly QuinticEase Ease = Frozen(new QuinticEase { EasingMode = EasingMode.EaseOut });

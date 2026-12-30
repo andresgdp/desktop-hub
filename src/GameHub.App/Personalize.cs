@@ -369,7 +369,14 @@ public sealed class Personalize : GlassDialog
             own.Paint(ForegroundProperty, "GlassSoft");
             _content.Children.Add(own);
         }
-        _content.Children.Add(Quiet("Nueva pestaña", () => { _hub.EditLayout(s => Layout.AddSection(s, "Nueva pestaña")); Build(); }));
+        Button added = null!;
+        added = Quiet("Nueva pestaña", () =>
+        {
+            var menu = Ui.Menu();
+            Menus.Kinds(menu, (kind, name) => { _hub.EditLayout(s => Layout.AddSection(s, name, kind: kind)); Build(); });
+            menu.Pop(added);
+        });
+        _content.Children.Add(added);
         foreach (var error in _hub.ItemErrors.Take(4)) { var words = Ui.Words(error, 13.5, "GlassSoft"); words.Margin = new Thickness(0, 10, 0, 0); _content.Children.Add(words); }
     }
 
@@ -380,6 +387,8 @@ public sealed class Personalize : GlassDialog
         _content.Children.Add(Row([("Al pasar el cursor", false), ("Con un clic", true)], s.OpenOnClick, v => Change(x => x.OpenOnClick = v), "Cómo se abre"));
         Head("Orden de los juegos");
         _content.Children.Add(Row([("Recientes", SortMode.Recent), ("Nombre", SortMode.Name), ("Más jugados", SortMode.MostPlayed)], s.Sort, v => { Change(x => x.Sort = v); _hub.Rebuild(); }, "Orden"));
+        if (s.Sections.Any(x => x.Kind == SectionKind.Games && x.Order.Count > 0))
+            _content.Children.Add(Ui.Words("En la barra manda el orden que hiciste a mano. Para quitarlo: clic derecho en la pestaña > Ordenar por.", 13.5, "GlassSoft"));
         Head("General");
         _content.Children.Add(Toggle("Abrir con Windows", _hub.StartsWithWindows, v => _hub.StartsWithWindows = v));
         _content.Children.Add(Toggle("Animaciones", s.Animations, v => Change(x => x.Animations = v)));
@@ -389,6 +398,7 @@ public sealed class Personalize : GlassDialog
         Head("Atajos");
         _content.Children.Add(Ui.Words((Desk.SearchKeyWorks ? "Ctrl + Alt + Espacio: buscar en todo" : "Ctrl + Alt + Espacio lo usa otro programa") + "\n" + (Desk.LibraryKeyWorks ? "Ctrl + Alt + G: biblioteca de juegos" : "Ctrl + Alt + G lo usa otro programa"), 14.5, "GlassSoft"));
         Head("Más");
+        _content.Children.Add(Quiet("Repetir la guía de inicio", () => { Close(); _desk.Welcome(); }));
         _content.Children.Add(Quiet("Abrir la biblioteca de juegos", () => { Close(); _desk.OpenLibrary(); }));
         _content.Children.Add(Quiet("Restablecer el aspecto", () => Ask.Confirm(_desk, "¿Restablecer el aspecto?", "Vuelven el lugar, el cristal y los widgets del principio. Tus pestañas y juegos se conservan.", "Restablecer", () =>
         {
