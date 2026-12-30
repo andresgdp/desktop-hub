@@ -30,10 +30,12 @@ public sealed class BoardPage : BarPage
     private readonly Grid _surface;
     private readonly ScrollViewer _view;
     private readonly StackPanel _tools = new() { Orientation = Orientation.Horizontal }, _pens = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0) };
-    private readonly Button _undoButton;
+    private readonly Button _undoButton, _redoButton, _noteButton, _keyButton;
     private readonly TextBlock _empty;
-    private readonly List<Action> _undo = [];
+    private readonly List<(Action Back, Action Forth)> _undo = [], _redo = [];
     private bool _undoing;
+    // Width of the sheet: that of the page, or more when something lies further to the right.
+    private double _wide, _low = Low;
 
     public BoardPage(DockWindow bar, Hub hub, HubSection section) : base(bar, hub, section)
     {
@@ -48,28 +50,40 @@ public sealed class BoardPage : BarPage
 
         _empty = Ui.Words("Guarda una nota o una clave, o dibuja lo que quieras.", 15, "GlassSoft");
         (_empty.HorizontalAlignment, _empty.VerticalAlignment, _empty.IsHitTestVisible) = (HorizontalAlignment.Center, VerticalAlignment.Center, false);
-        _surface = new Grid { Width = Wide, HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = true, Background = Brushes.Transparent, Children = { _empty, _cards, _drawing } };
+        _surface = new Grid { HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = true, Background = Brushes.Transparent, Children = { _empty, _cards, _drawing } };
         _view = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _surface, Focusable = false };
         // The scroll bar lies over the sheet instead of making it narrower.
         _view.Style = Ui.Look("OverScroll");
 
         _undoButton = Ui.IconPress(Ui.UndoIcon, "Deshacer", Undo, 36, 20);
-        var note = Named(Ui.NoteIcon, "Nota", () => AddCard(CardKind.Note));
-        var key = Named(Ui.KeyIcon, "Clave", () => AddCard(CardKind.Key));
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { _undoButton, note, key } };
+        _redoButton = Ui.IconPress(Ui.RedoIcon, "Rehacer", Redo, 36, 20);
+        (_undoButton.ToolTip, _redoButton.ToolTip) = ("Deshacer (Ctrl+Z)", "Rehacer (Ctrl+Mayús+Z)");
+        _noteButton = Named(Ui.NoteIcon, "Nota", () => AddCard(CardKind.Note));
+        _keyButton = Named(Ui.KeyIcon, "Clave", () => AddCard(CardKind.Key));
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { _undoButton, _redoButton, _noteButton, _keyButton } };
         DockPanel.SetDock(right, Dock.Right);
         var head = new Border { Height = Bar_, Padding = new Thickness(10, 7, 10, 7), BorderThickness = new Thickness(0, 0, 0, 1), Child = new DockPanel { LastChildFill = false, Children = { right, _tools, _pens } } }.Paint(BorderBrushProperty, "GlassFill");
         DockPanel.SetDock(head, Dock.Top);
         Child = new DockPanel { Children = { head, _view } };
 
+        Spread(Wide, Low);
+        SizeChanged += (_, e) => { Spread(e.NewSize.Width, e.NewSize.Height - Bar_); Fit(); Refresh(); };
         foreach (var card in _data.Cards.ToList()) _cards.Children.Add(Card(card));
         PreviewKeyDown += (_, e) =>
         {
-            // Inside a box, undo belongs to its text.
-            if (e.Key != Key.Z || Keyboard.Modifiers != ModifierKeys.Control || Keyboard.FocusedElement is TextBox) return;
-            Undo();
+            var keys = Keyboard.Modifiers;
+            var back = e.Key == Key.Z && keys == ModifierKeys.Control;
+            var forth = e.Key == Key.Z && keys == (ModifierKeys.Control | ModifierKeys.Shift) || e.Key == Key.Y && keys == ModifierKeys.Control;
+            if (!back && !forth) return;
             e.Handled = true;
+            // Inside a box, its text goes first.
+            if (Keyboard.FocusedElement is TextBox box && (back ? box.CanUndo : box.CanRedo)) { if (back) box.Undo(); else box.Redo(); }
+            else if (back) Undo();
+            else Redo();
         };
+        // Drawing or moving a card is enough for the shortcuts to work, without having to write first.
+        (Focusable, FocusVisualStyle) = (true, null);
+        PreviewMouseLeftButtonDown += (_, e) => { if (BoxAt(e.OriginalSource) is null) { Bar.Hear(); Focus(); } };
         Use(_tool);
         Fit();
     }
@@ -132,6 +146,7 @@ public sealed class BoardPage : BarPage
 
     private static Color Of(string hex)
     {
+        if (hex.Length == 0) hex = Papers[0].Hex;
         try { return (Color)ColorConverter.ConvertFromString(hex); }
         catch (FormatException) { return Of(Papers[0].Hex); }
     }
@@ -149,9 +164,10 @@ public sealed class BoardPage : BarPage
 
     // ---- Undo ----
 
-    private void Remember(Action back)
+    private void Remember(Action back, Action forth)
     {
-        _undo.Add(back);
+        _redo.Clear();
+        _undo.Add((back, forth));
         if (_undo.Count > 60) _undo.RemoveAt(0);
         Refresh();
     }
@@ -159,11 +175,47 @@ public sealed class BoardPage : BarPage
     private void Undo()
     {
         if (_undo.Count == 0) return;
-        var back = _undo[^1];
+        var step = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
+        _redo.Add(step);
+        Replay(step.Back);
+    }
+
+    private void Redo()
+    {
+        if (_redo.Count == 0) return;
+        var step = _redo[^1];
+        _redo.RemoveAt(_redo.Count - 1);
+        _undo.Add(step);
+        Replay(step.Forth);
+    }
+
+    private void Replay(Action step)
+    {
         _undoing = true;
-        try { back(); } finally { _undoing = false; }
+        try { step(); } finally { _undoing = false; }
         Changed();
+        // What had the keyboard may be gone, or be a button that is now off.
+        if (IsMouseOver && !IsKeyboardFocusWithin) Focus();
+    }
+
+    /// <summary>Remembers where a card was, how wide and of which colour, if any of it has changed.</summary>
+    private void RememberLook(BoardCard card, (double X, double Y, double Width, string Color) before)
+    {
+        var after = (card.X, card.Y, card.Width, card.Color);
+        if (after == before) return;
+        Remember(() => Look(card, before), () => Look(card, after));
+    }
+
+    private void Look(BoardCard card, (double X, double Y, double Width, string Color) look)
+    {
+        (card.X, card.Y, card.Width, card.Color) = look;
+        if (Made(card) is not { } box) return;
+        (box.Width, box.Background) = (card.Width, Ui.Brush(Of(card.Color)));
+        Canvas.SetLeft(box, card.X);
+        Canvas.SetTop(box, card.Y);
+        // It may have been moved when the sheet was wider.
+        if (card.X + card.Width > _wide) Spread(ActualWidth, ActualHeight - Bar_);
     }
 
     private void Changed()
@@ -175,7 +227,9 @@ public sealed class BoardPage : BarPage
 
     private void Refresh()
     {
-        _undoButton.IsEnabled = _undo.Count > 0;
+        (_undoButton.IsEnabled, _redoButton.IsEnabled) = (_undo.Count > 0, _redo.Count > 0);
+        // On a narrow page the inks take the place of the buttons that add cards.
+        _noteButton.Visibility = _keyButton.Visibility = _tool == Tool.Pen && ActualWidth is > 0 and < 660 ? Visibility.Collapsed : Visibility.Visible;
         _empty.Visibility = _data.Cards.Count == 0 && _drawing.Strokes.Count == 0 && _tool == Tool.Move ? Visibility.Visible : Visibility.Hidden;
     }
 
@@ -189,8 +243,23 @@ public sealed class BoardPage : BarPage
         {
             _drawing.Strokes.Remove(new StrokeCollection(added.Where(_drawing.Strokes.Contains)));
             _drawing.Strokes.Add(removed);
+        }, () =>
+        {
+            _drawing.Strokes.Remove(new StrokeCollection(removed.Where(_drawing.Strokes.Contains)));
+            _drawing.Strokes.Add(added);
         });
         Changed();
+    }
+
+    /// <summary>The sheet takes the size of the page. If what it holds is wider, it is shown smaller, never moved.</summary>
+    private void Spread(double width, double height)
+    {
+        var needed = _drawing.Strokes.Count > 0 ? _drawing.Strokes.GetBounds().Right : 0;
+        foreach (var card in _data.Cards) needed = Math.Max(needed, card.X + Math.Clamp(card.Width, CardLeast, CardMost));
+        _surface.Width = _wide = Math.Max(width, needed);
+        var scale = width / _wide;
+        _surface.LayoutTransform = scale < 0.999 ? new ScaleTransform(scale, scale) : Transform.Identity;
+        _low = height / scale;
     }
 
     /// <summary>The sheet is as tall as what it holds, with some room to go on below.</summary>
@@ -203,7 +272,7 @@ public sealed class BoardPage : BarPage
             if (tall == 0) { card.Measure(new Size(card.Width, double.PositiveInfinity)); tall = card.DesiredSize.Height; }
             bottom = Math.Max(bottom, ((BoardCard)card.Tag).Y + tall);
         }
-        _surface.Height = bottom <= Low - 12 ? Low : bottom + 200;
+        _surface.Height = bottom <= _low - 12 ? _low : bottom + 200;
     }
 
     // ---- Cards ----
@@ -224,7 +293,7 @@ public sealed class BoardPage : BarPage
         var made = Card(card, fresh: true);
         _cards.Children.Add(made);
         Stack();
-        Remember(() => TakeOff(card));
+        Remember(() => TakeOff(card), () => PutBack(card, _data.Cards.Count));
         Changed();
         Bar.Describe();
         if (made.Resources["First"] is TextBox first) Write(first);
@@ -234,6 +303,13 @@ public sealed class BoardPage : BarPage
     {
         _data.Cards.Remove(card);
         if (Made(card) is { } made) _cards.Children.Remove(made);
+    }
+
+    private void PutBack(BoardCard card, int at)
+    {
+        _data.Cards.Insert(Math.Clamp(at, 0, _data.Cards.Count), card);
+        _cards.Children.Add(Card(card));
+        Stack();
     }
 
     private Border? Made(BoardCard card) => _cards.Children.OfType<Border>().FirstOrDefault(b => b.Tag == card);
@@ -247,21 +323,15 @@ public sealed class BoardPage : BarPage
     {
         var at = _data.Cards.IndexOf(card);
         TakeOff(card);
-        Remember(() =>
-        {
-            at = Math.Clamp(at, 0, _data.Cards.Count);
-            _data.Cards.Insert(at, card);
-            _cards.Children.Add(Card(card));
-            Stack();
-        });
+        Remember(() => PutBack(card, at), () => TakeOff(card));
         Changed();
         Bar.Say(card.Kind == CardKind.Key ? "Clave borrada. Puedes deshacerlo" : "Nota borrada. Puedes deshacerlo");
     }
 
     private Border Card(BoardCard card, bool fresh = false)
     {
-        card.X = Math.Clamp(card.X, 0, Wide - CardLeast);
-        card.Width = Math.Clamp(card.Width, CardLeast, Math.Min(CardMost, Wide - card.X));
+        card.X = Math.Clamp(card.X, 0, _wide - CardLeast);
+        card.Width = Math.Clamp(card.Width, CardLeast, Math.Min(CardMost, _wide - card.X));
         var box = new Border { Tag = card, Width = card.Width, CornerRadius = new CornerRadius(14), Background = Ui.Brush(Of(card.Color.Length > 0 ? card.Color : Papers[0].Hex)), BorderThickness = new Thickness(1) };
         box.Paint(BorderBrushProperty, "GlassFill");
         Canvas.SetLeft(box, card.X);
@@ -272,7 +342,7 @@ public sealed class BoardPage : BarPage
         color = Ui.IconPress(Ui.MoreIcon, "Color de la tarjeta", () =>
         {
             var menu = Ui.Menu();
-            foreach (var (hex, name) in Papers) menu.Item(name, () => { card.Color = hex; box.Background = Ui.Brush(Of(hex)); Changed(); }, ticked: card.Color == hex);
+            foreach (var (hex, name) in Papers) menu.Item(name, () => { var before = (card.X, card.Y, card.Width, card.Color); card.Color = hex; box.Background = Ui.Brush(Of(hex)); RememberLook(card, before); Changed(); }, ticked: card.Color == hex);
             Bar.Pop(menu, color);
         }, 28, 17);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Opacity = 0, Children = { color, close } };
@@ -283,8 +353,10 @@ public sealed class BoardPage : BarPage
         body.Margin = new Thickness(11, 0, 11, 12);
 
         var corner = new Thumb { Width = 14, Cursor = Cursors.SizeWE, Opacity = 0, HorizontalAlignment = HorizontalAlignment.Right, Focusable = false, Margin = new Thickness(0, 30, -4, 0) };
-        corner.DragDelta += (_, e) => box.Width = card.Width = Math.Clamp(card.Width + e.HorizontalChange, CardLeast, Math.Min(CardMost, Wide - card.X));
-        corner.DragCompleted += (_, _) => Changed();
+        corner.DragDelta += (_, e) => box.Width = card.Width = Math.Clamp(card.Width + e.HorizontalChange, CardLeast, Math.Min(CardMost, _wide - card.X));
+        var start = (card.X, card.Y, card.Width, card.Color);
+        corner.DragStarted += (_, _) => start = (card.X, card.Y, card.Width, card.Color);
+        corner.DragCompleted += (_, _) => { RememberLook(card, start); Changed(); };
         box.Child = new Grid { Children = { new DockPanel { Children = { handle, body } }, corner } };
 
         void Light() => buttons.Opacity = box.IsMouseOver || box.IsKeyboardFocusWithin ? 1 : 0;
@@ -298,6 +370,7 @@ public sealed class BoardPage : BarPage
         {
             var at = e.GetPosition(_surface);
             from = new Point(at.X - card.X, at.Y - card.Y);
+            start = (card.X, card.Y, card.Width, card.Color);
             handle.CaptureMouse();
             _data.Cards.Remove(card);
             _data.Cards.Add(card);
@@ -307,13 +380,13 @@ public sealed class BoardPage : BarPage
         {
             if (from is not { } hold) return;
             var at = e.GetPosition(_surface);
-            card.X = Math.Clamp(at.X - hold.X, 0, Wide - card.Width);
+            card.X = Math.Clamp(at.X - hold.X, 0, _wide - card.Width);
             card.Y = Math.Max(0, at.Y - hold.Y);
             Canvas.SetLeft(box, card.X);
             Canvas.SetTop(box, card.Y);
         };
         handle.MouseLeftButtonUp += (_, _) => handle.ReleaseMouseCapture();
-        handle.LostMouseCapture += (_, _) => { if (from is null) return; from = null; Changed(); };
+        handle.LostMouseCapture += (_, _) => { if (from is null) return; from = null; RememberLook(card, start); Changed(); };
         return box;
     }
 

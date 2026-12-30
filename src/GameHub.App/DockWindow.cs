@@ -54,9 +54,19 @@ public sealed class DockWindow : Window
     // The still is of the wallpaper that was there before.
     private bool _former;
     private bool _pinned;
+    // Pinned and with nobody using it, the bar shows only its tray.
+    private bool _bare;
+    private bool _sizing;
+    // The window has another size or place, and the still is that of the former one.
+    private bool _moved;
+    // An open bar over a moving wallpaper takes its still again and again, so that its edge keeps bending the light.
+    private readonly DispatcherTimer _renew = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+    private readonly List<(Border Grip, int X, int Y)> _grips = [];
     // A board or a list in the tray, and whether the keyboard is writing on it.
     private BarPage? _page;
     private bool _writing;
+    // The keyboard is here only for shortcuts: unlike writing, it does not keep the bar open.
+    private bool _hearing;
     private bool _open, _wanted, _searching, _dragging, _light, _ordering, _retake = true;
     private int _held, _dress, _first, _selected = -1, _columns = 1, _lines = 1, _wheel;
     private string _section = "";
@@ -83,6 +93,12 @@ public sealed class DockWindow : Window
         AutomationProperties.SetLiveSetting(_caption, AutomationLiveSetting.Polite);
         foreach (var e in new UIElement[] { _glass, _hit, _rest, _tray, _thumb, _caption, _selector }) _root.Children.Add(e);
         foreach (var e in new UIElement[] { _tray, _thumb, _caption, _selector }) { e.Opacity = 0; e.Visibility = Visibility.Hidden; }
+        MakeGrips();
+        _renew.Tick += (_, _) =>
+        {
+            if (!Renews) _renew.Stop();
+            else if (!_sizing && !Native.Hidden(_handle, Pixels(_a.Bounds))) Retake();
+        };
         Content = _root;
         AutomationProperties.SetName(_box, "Buscar en todo");
 
@@ -93,7 +109,7 @@ public sealed class DockWindow : Window
             _glass.Shine(at);
         };
         MouseLeave += (_, _) => { Follow(false); _glass.Shine(null); };
-        _hover.Tick += (_, _) => { if (!_wanted && _page?.Busy == true) return; _hover.Stop(); if (_held == 0 && !_searching && !_writing && !_dragging) { SetOpen(_wanted); if (_pinned) Stack(); } };
+        _hover.Tick += (_, _) => { if (!_wanted && _page?.Busy == true) return; _hover.Stop(); if (_held == 0 && !_searching && !_writing && !_dragging && !_sizing) { SetOpen(_wanted); if (_pinned) Stack(); } };
         _after.Tick += (_, _) => Settle();
         _message.Tick += (_, _) => { _message.Stop(); Describe(); };
         _hit.MouseLeftButtonUp += (_, _) => SetOpen(true);
@@ -101,7 +117,7 @@ public sealed class DockWindow : Window
         PreviewMouseWheel += (_, e) => { if (_page is not null) return; OnWheel(-e.Delta); e.Handled = true; };
         PreviewKeyDown += OnKey;
         _box.TextChanged += (_, _) => { if (_hint is not null) _hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden; if (_searching) { _first = 0; Fill(animate: false); } };
-        Deactivated += (_, _) => { if (_held > 0) return; if (_searching) EndSearch(close: true); if (_writing) { StopWriting(); Follow(IsMouseOver, force: true); } };
+        Deactivated += (_, _) => { if (_held > 0) return; if (_searching) EndSearch(close: true); if (_writing) { StopWriting(); Follow(IsMouseOver, force: true); } else StopWriting(); };
         DragEnter += OnDrag;
         DragOver += OnDrag;
         DragLeave += (_, _) => { if (!_dragging) Follow(false); };
@@ -121,9 +137,10 @@ public sealed class DockWindow : Window
     private List<HubSection> Sections => _hub.Settings.Sections.Where(s => s.Visible && s.DockId == _id).ToList();
     private HubSection? Current => _section == SearchId ? null : _hub.Section(_section);
     /// <summary>Something is being done in the bar, so it goes over the windows even if it is pinned.</summary>
-    private bool Attended => _wanted || _searching || _writing || _dragging || _held > 0;
+    private bool Attended => _wanted || _searching || _writing || _dragging || _sizing || _held > 0;
     /// <summary>A frosted pane is all still, without a clear centre to differ from.</summary>
     private bool Clear => _hub.Settings.Glass.Blur < 6;
+    private bool Renews => _open && _drifts && Clear && !_doubt;
     public bool UsesStill => Clear && !_drifts && !_doubt && _shot is not null;
     public bool SeesLiveWallpaper => _shot?.Live == true;
 
@@ -158,8 +175,12 @@ public sealed class DockWindow : Window
         var pinned = Config.Pinned is not null;
         if (pinned == _pinned) return;
         _pinned = pinned;
-        if (pinned) { SetOpen(true); Stack(); }
-        else Follow(IsMouseOver, force: true);
+        if (pinned || IsMouseOver) Stack();
+        // Pinned, a section may have a size of its own.
+        if (_open) Fill(animate: false);
+        if (!pinned) { Follow(IsMouseOver, force: true); return; }
+        SetOpen(true);
+        Stack();
     }
 
     private void TogglePin() => _hub.ChangeSettings(_ => Config.Pinned = _pinned ? null : _section);
@@ -167,7 +188,127 @@ public sealed class DockWindow : Window
     private void Stack()
     {
         Order();
+        ShowTools();
         LookBehind();
+    }
+
+    /// <summary>The selector and the line of text of a pinned bar come with the pointer and leave with it.</summary>
+    private void ShowTools()
+    {
+        var bare = _open && _pinned && !Attended;
+        if (bare == _bare) return;
+        _bare = bare;
+        _selector.IsHitTestVisible = !bare;
+        foreach (var e in new UIElement[] { _caption, _selector }) Ui.Fade(e, bare ? 0 : 1, bare ? 110 : 240, bare ? 0 : 120, Animated);
+        Arrange(animate: true);
+    }
+
+    // ---- Size of a pinned bar ----
+
+    /// <summary>The largest tray that leaves room for the selector.</summary>
+    private Size Most()
+    {
+        var area = SystemParameters.WorkArea;
+        double s = S, gaps = 2 * Config.Gap;
+        return Upright ? new Size(area.Width - gaps - 310 * s, area.Height - gaps - 80 * s) : new Size(area.Width - gaps - 100 * s, area.Height - gaps - 150 * s);
+    }
+
+    /// <summary>The size the user gave to a section for when the bar is pinned.</summary>
+    private Size? Own(HubSection? section)
+    {
+        if (!_pinned || section?.PinnedWidth is not { } width || section.PinnedHeight is not { } height) return null;
+        return Fit(section.Kind, new Size(width * S, height * S));
+    }
+
+    private Size Fit(SectionKind kind, Size size)
+    {
+        var most = Most();
+        var least = kind switch { SectionKind.Board => new Size(460, 240), SectionKind.Tasks => new Size(340, 240), _ => new Size(190, 140) };
+        return new Size(Math.Max(least.Width * S, Math.Min(most.Width, size.Width)), Math.Max(least.Height * S, Math.Min(most.Height, size.Height)));
+    }
+
+    /// <summary>What surrounds the things in the tray.</summary>
+    private Size Around => Upright ? new Size(48 * S, 48 * S) : new Size(56 * S, 72 * S);
+
+    /// <summary>The edges and corners of the tray, to drag them.</summary>
+    private void MakeGrips()
+    {
+        for (var x = -1; x <= 1; x++)
+            for (var y = -1; y <= 1; y++)
+            {
+                if (x == 0 && y == 0) continue;
+                var (dx, dy) = (x, y);
+                var grip = new Border { Background = Ui.Brush(Color.FromArgb(1, 0, 0, 0)), Visibility = Visibility.Hidden, Cursor = x == 0 ? Cursors.SizeNS : y == 0 ? Cursors.SizeWE : x == y ? Cursors.SizeNWSE : Cursors.SizeNESW };
+                if (x != 0 && y != 0)
+                    grip.Child = new Border
+                    {
+                        Width = 13, Height = 13, IsHitTestVisible = false, Margin = new Thickness(x < 0 ? 9 : 0, y < 0 ? 9 : 0, x > 0 ? 9 : 0, y > 0 ? 9 : 0),
+                        BorderThickness = new Thickness(x < 0 ? 2 : 0, y < 0 ? 2 : 0, x > 0 ? 2 : 0, y > 0 ? 2 : 0),
+                        CornerRadius = new CornerRadius(x < 0 && y < 0 ? 12 : 0, x > 0 && y < 0 ? 12 : 0, x > 0 && y > 0 ? 12 : 0, x < 0 && y > 0 ? 12 : 0),
+                    }.Paint(Border.BorderBrushProperty, "GlassSoft");
+                Point from = default;
+                Size size = default;
+                grip.MouseLeftButtonDown += (_, e) =>
+                {
+                    if (Current is not { } section) return;
+                    e.Handled = true;
+                    if (e.ClickCount == 2) { _hub.ChangeSettings(_ => section.PinnedWidth = section.PinnedHeight = null); return; }
+                    from = Native.Cursor();
+                    size = new Size(2 * _a.W - Around.Width, 2 * _a.H - Around.Height);
+                    if (!grip.CaptureMouse()) return;
+                    // The window grows once, to the largest size, and not with every movement.
+                    _sizing = true;
+                    Arrange(animate: false);
+                };
+                grip.MouseMove += (_, _) =>
+                {
+                    if (!_sizing || !grip.IsMouseCaptured || Current is not { } section) return;
+                    var by = (Native.Cursor() - from) / VisualTreeHelper.GetDpi(this).DpiScaleX;
+                    if (section.PinnedWidth is null && by.Length < 3) return;
+                    // A centred tray grows to both sides, so that the edge stays under the pointer.
+                    double alongX = !Upright && Config.Align == 1 ? 2 : 1, alongY = Upright && Config.Align == 1 ? 2 : 1;
+                    var wanted = Fit(section.Kind, new Size(Math.Max(1, size.Width + by.X * dx * alongX), Math.Max(1, size.Height + by.Y * dy * alongY)));
+                    (section.PinnedWidth, section.PinnedHeight) = (wanted.Width / S, wanted.Height / S);
+                    var before = (_cell, _columns, _lines);
+                    Measure();
+                    if (_page is not null || before == (_cell, _columns, _lines)) Arrange(animate: false);
+                    else Fill(animate: false);
+                };
+                grip.MouseLeftButtonUp += (_, e) => { e.Handled = true; grip.ReleaseMouseCapture(); };
+                grip.LostMouseCapture += (_, _) =>
+                {
+                    if (!_sizing) return;
+                    _sizing = false;
+                    _hub.ChangeSettings(_ => { });
+                    Follow(IsMouseOver, force: true);
+                };
+                _grips.Add((grip, x, y));
+                _root.Children.Add(grip);
+            }
+    }
+
+    /// <summary>Only the sides that are free to move can be dragged: not the one against the edge of the screen.</summary>
+    private void PlaceGrips(Rect a)
+    {
+        var (edge, align) = (Config.Edge, Config.Align);
+        foreach (var (grip, x, y) in _grips)
+        {
+            bool Along(int side) => side == 0 || align == 1 || side == (align == 0 ? 1 : -1);
+            var free = Upright ? (x == 0 || x == (edge == DockEdge.Left ? 1 : -1)) && Along(y) : (y == 0 || y == (edge == DockEdge.Top ? 1 : -1)) && Along(x);
+            grip.Visibility = free && _open && _pinned && !_searching ? Visibility.Visible : Visibility.Hidden;
+            if (grip.Child is { } mark) mark.Opacity = _bare ? 0 : 0.9;
+            const double corner = 26, inside = 8, outside = 4;
+            double Start(int side, double from, double to, bool end) => side == 0 ? from + corner : end ? side < 0 ? from - outside : to - corner : side < 0 ? from - outside : to - inside;
+            var isCorner = x != 0 && y != 0;
+            double w = x == 0 ? Math.Max(0, a.Width - 2 * corner) : isCorner ? corner + outside : inside + outside, h = y == 0 ? Math.Max(0, a.Height - 2 * corner) : isCorner ? corner + outside : inside + outside;
+            Place(grip, new Rect(Start(x, a.Left, a.Right, isCorner), Start(y, a.Top, a.Bottom, isCorner), w, h));
+        }
+    }
+
+    private Int32Rect Pixels(Rect area)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        return new Int32Rect((int)((Left + area.X) * dpi), (int)((Top + area.Y) * dpi), (int)(area.Width * dpi), (int)(area.Height * dpi));
     }
 
     public nint Handle => _handle;
@@ -193,8 +334,15 @@ public sealed class DockWindow : Window
         Retake();
     }
 
-    /// <summary>The still bends at the edge only while it matches the live wallpaper seen through the centre.</summary>
-    private void Trust() => _glass.Believe(!_doubt && (_over || !_drifts || !Clear));
+    /// <summary>
+    /// The still bends at the edge only while it matches the live wallpaper seen through the centre. Where the
+    /// wallpaper moves, a bar at rest does without it, and an open one renews it.
+    /// </summary>
+    private void Trust()
+    {
+        _glass.Believe(!_doubt && !_moved && (_over || !_drifts || !Clear || _open));
+        if (Renews && !_renew.IsEnabled) _renew.Start();
+    }
 
     /// <summary>Compares the still in the glass with what the wallpaper looks like now.</summary>
     public void Compare(WallShot now)
@@ -223,8 +371,7 @@ public sealed class DockWindow : Window
         {
             var area = _a.Bounds;
             if (_b.W > 1) area.Union(_b.Bounds);
-            var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
-            over = Native.CoversWindows(_handle, new Int32Rect((int)((Left + area.X) * dpi), (int)((Top + area.Y) * dpi), (int)(area.Width * dpi), (int)(area.Height * dpi)));
+            over = Native.CoversWindows(_handle, Pixels(area));
         }
         if (over == _over) return;
         _over = over;
@@ -259,11 +406,9 @@ public sealed class DockWindow : Window
     /// <summary>A board or a list has its own size; it only shrinks where the screen is too small for it.</summary>
     private Size PageRoom(SectionKind kind)
     {
-        var area = SystemParameters.WorkArea;
-        double s = S, gaps = 2 * Config.Gap;
         var size = BarPage.SizeOf(kind);
-        var most = Upright ? new Size(area.Width - gaps - 310 * s, area.Height - gaps - 80 * s) : new Size(area.Width - gaps - 100 * s, area.Height - gaps - 150 * s);
-        var scale = Math.Max(0.4, Math.Min(s, Math.Min(most.Width / size.Width, most.Height / size.Height)));
+        var most = Most();
+        var scale = Math.Max(0.4, Math.Min(S, Math.Min(most.Width / size.Width, most.Height / size.Height)));
         return new Size(size.Width * scale, size.Height * scale);
     }
 
@@ -273,7 +418,8 @@ public sealed class DockWindow : Window
         var config = Config;
         var area = SystemParameters.WorkArea;
         var room = Room();
-        foreach (var page in Sections.Where(BarPage.Suits).Select(x => PageRoom(x.Kind))) room = new Size(Math.Max(room.Width, page.Width), Math.Max(room.Height, page.Height));
+        var sizes = Sections.Where(BarPage.Suits).Select(x => PageRoom(x.Kind)).Concat(Sections.Select(Own).OfType<Size>());
+        foreach (var page in _sizing ? sizes.Append(Most()) : sizes) room = new Size(Math.Max(room.Width, page.Width), Math.Max(room.Height, page.Height));
         var upright = Upright;
 
         // The window always has the size of the fullest tray, so opening it never resizes anything.
@@ -310,9 +456,11 @@ public sealed class DockWindow : Window
         {
             (Width, Height, Left, Top) = (width, height, left, top);
             (_glass.Width, _glass.Height) = (width, height);
-            _retake = true;
+            (_retake, _moved) = (true, true);
             animate = false;
+            Trust();
         }
+        if (_sizing) animate = false;
 
         // Where each shape goes.
         var rest = RestSize();
@@ -320,7 +468,9 @@ public sealed class DockWindow : Window
         if (_open)
         {
             double columnsW = _columns * _cell.W + (_columns - 1) * _cell.GapX, linesH = _lines * _cell.H + (_lines - 1) * _cell.GapY;
-            a = upright
+            a = Own(Current) is { } own
+                ? At(new Size(own.Width + Around.Width, own.Height + Around.Height))
+                : upright
                 ? At(new Size(columnsW + 48 * s, linesH + 48 * s))
                 : At(new Size(Math.Max(columnsW + sideX, (_tiles.Count < 2 ? 470 : 330) * s), linesH + topY + captionH));
             b = config.Edge switch
@@ -356,11 +506,12 @@ public sealed class DockWindow : Window
         double OnAxis(double whole, double size) => config.Align switch { 0 => Pad, 2 => whole - Pad - size, _ => (whole - size) / 2 };
 
         _a = Blob.From(a, _open ? 34 * s * round : Math.Min(a.Width, a.Height) / 2 * round);
-        _b = _open ? Blob.From(b, 26 * s * round) : new Blob(_a.X, _a.Y, 0, 0, 0);
+        _b = _open && !_bare ? Blob.From(b, 26 * s * round) : new Blob(_a.X, _a.Y, 0, 0, 0);
         _glass.Animations = Animated;
         _glass.Move(_a, _b, animate);
         Place(_rest, At(rest));
-        var hit = _open ? Rect.Union(a, b) : a;
+        PlaceGrips(a);
+        var hit = _open && !_bare ? Rect.Union(a, b) : a;
         hit.Inflate(_open ? 14 : 6, _open ? 14 : 6);
         Place(_hit, hit);
         SetTone();
@@ -394,7 +545,8 @@ public sealed class DockWindow : Window
         // Judged by what the glass ends up looking like, not by the wallpaper alone.
         var light = behind * (1 - look.Tint / 100) + Math.Sqrt(tint) * look.Tint / 100;
         light = light + (1 - light) * look.Bright / 100 * 0.4;
-        if (light > 0.55 == _light) return;
+        // It takes a clear difference to change, or a moving wallpaper would keep turning the ink.
+        if (light > (_light ? 0.5 : 0.6) == _light) return;
         _light = !_light;
         Ui.Tone(Resources, _light);
         BuildRest();
@@ -411,9 +563,9 @@ public sealed class DockWindow : Window
             var shot = await Desk.ShootAsync(new Rect(Left, Top, Width, Height));
             if (stamp != _dress) return;
             // The engine did not give its picture this time: the one it gave before is closer to the truth.
-            if (!shot.Live && _shot?.Live == true && !_former && Wallpaper.Source() != 0) shot = _shot;
+            if (!shot.Live && _shot?.Live == true && !_former && !_moved && Wallpaper.Source() != 0) shot = _shot;
             (_shot, _retake, _former, _takenAt) = (shot, false, false, DateTime.UtcNow);
-            _desk.TidySoon();
+            if (!_renew.IsEnabled) _desk.TidySoon();
         }
         var look = _hub.Settings.Glass;
         // Always a little soft: bent and split into colours, a sharp star would leave green and red specks.
@@ -422,6 +574,7 @@ public sealed class DockWindow : Window
         if (image is not null) (_dressed, _dressedBlur) = (_shot, look.Blur);
         SetTone();
         _glass.Dress(image, Desk.LightAt(_shot, Left, Top), _shot.LightColor, Desk.TintColor(look, _shot, _light), look);
+        _moved = false;
         Trust();
     }
 
@@ -638,21 +791,8 @@ public sealed class DockWindow : Window
         _from = _to = -1;
         var keep = _tiles.Count > 0 && !animate ? _first : 0;
         _tiles = Gather();
-        ShowPage();
+        Measure();
         var search = _searching && _box.Text.Trim().Length > 0;
-        var room = Room();
-        _cell = Cell(search, Current, _tiles, S, _hub.Settings.Columns * _hub.Settings.Rows);
-        var most = Math.Max(1, (int)((room.Width + _cell.GapX + 1) / (_cell.W + _cell.GapX)));
-        var lines = Math.Max(1, (int)Math.Round((room.Height + _cell.GapY) / (_cell.H + _cell.GapY)));
-        if (Upright)
-        {
-            _columns = most;
-            lines = Math.Max(1, (int)((room.Height + _cell.GapY + 1) / (_cell.H + _cell.GapY)));
-        }
-        // Few things make one short line; more fill the width.
-        else _columns = Math.Clamp(_tiles.Count, 1, most);
-        _lines = Math.Clamp(TotalLines, 1, lines);
-        if (_page is not null) (_cell, _columns, _lines) = (new CellSize(_page.Width * _pageScale, _page.Height * _pageScale, 0, 0, false), 1, 1);
         _first = Math.Clamp(keep, 0, Math.Max(0, TotalLines - _lines));
         foreach (var tile in _made.Values) _sheet.Children.Remove(tile);
         _made.Clear();
@@ -662,6 +802,26 @@ public sealed class DockWindow : Window
         Make(animate, 0);
         Describe();
         Arrange(animate: true);
+    }
+
+    /// <summary>How large the tiles are and how many fit.</summary>
+    private void Measure()
+    {
+        ShowPage();
+        var search = _searching && _box.Text.Trim().Length > 0;
+        var room = Own(Current) ?? Room();
+        _cell = Cell(search, Current, _tiles, S, _hub.Settings.Columns * _hub.Settings.Rows);
+        var most = Math.Max(1, (int)((room.Width + _cell.GapX + 1) / (_cell.W + _cell.GapX)));
+        var lines = Math.Max(1, (int)Math.Round((room.Height + _cell.GapY) / (_cell.H + _cell.GapY)));
+        if (Upright || Own(Current) is not null)
+        {
+            _columns = Upright && Own(Current) is null ? most : Math.Clamp(_tiles.Count, 1, most);
+            lines = Math.Max(1, (int)((room.Height + _cell.GapY + 1) / (_cell.H + _cell.GapY)));
+        }
+        // Few things make one short line; more fill the width.
+        else _columns = Math.Clamp(_tiles.Count, 1, most);
+        _lines = Math.Clamp(TotalLines, 1, lines);
+        if (_page is not null) (_cell, _columns, _lines) = (new CellSize(_page.Width * _pageScale, _page.Height * _pageScale, 0, 0, false), 1, 1);
     }
 
     private double _pageScale = 1;
@@ -677,14 +837,15 @@ public sealed class DockWindow : Window
         if (_page?.SectionId != section!.Id)
         {
             DropPage();
-            var size = BarPage.SizeOf(section.Kind);
             _page = BarPage.For(this, _hub, section);
-            (_page.Width, _page.Height) = (size.Width, size.Height);
             Canvas.SetLeft(_page, 0);
             Canvas.SetTop(_page, 0);
             _sheet.Children.Add(_page);
         }
-        _pageScale = PageRoom(section.Kind).Width / _page!.Width;
+        var usual = BarPage.SizeOf(section.Kind);
+        var own = Own(section);
+        _pageScale = own is null ? PageRoom(section.Kind).Width / usual.Width : S;
+        (_page!.Width, _page.Height) = own is { } given ? (given.Width / S, given.Height / S) : (usual.Width, usual.Height);
         _page.LayoutTransform = new ScaleTransform(_pageScale, _pageScale);
     }
 
@@ -1113,6 +1274,8 @@ public sealed class DockWindow : Window
         if (open == _open || !open && _pinned) return;
         if (!open) StopWriting();
         _open = open;
+        _bare = open && _pinned && !Attended;
+        _selector.IsHitTestVisible = !_bare;
         _after.Stop();
         if (open)
         {
@@ -1127,6 +1290,7 @@ public sealed class DockWindow : Window
             Make(animate: true, 200);
             Refresh();
             LookBehind();
+            Trust();
             _ = _hub.RescanItemsAsync(TimeSpan.FromMinutes(1));
         }
         else
@@ -1136,7 +1300,7 @@ public sealed class DockWindow : Window
         }
         Ui.Fade(_rest, open ? 0 : 1, open ? 120 : 240, open ? 0 : 130, Animated);
         Ui.Fade(_tray, open ? 1 : 0, open ? 200 : 110, open ? 60 : 0, Animated);
-        foreach (var e in new UIElement[] { _caption, _selector, _thumb }) Ui.Fade(e, open ? 1 : 0, open ? 240 : 110, open ? 190 : 0, Animated);
+        foreach (var e in new UIElement[] { _caption, _selector, _thumb }) Ui.Fade(e, open && (!_bare || e == _thumb) ? 1 : 0, open ? 240 : 110, open ? 190 : 0, Animated);
     }
 
     private void Settle()
@@ -1150,6 +1314,7 @@ public sealed class DockWindow : Window
         DropPage();
         Order();
         LookBehind();
+        Trust();
         _desk.TidySoon();
     }
 
@@ -1206,10 +1371,18 @@ public sealed class DockWindow : Window
         TakeKeyboard();
     }
 
+    /// <summary>The page is being used without writing: its shortcuts should work.</summary>
+    public void Hear()
+    {
+        if (_writing || _hearing || _searching) return;
+        _hearing = true;
+        TakeKeyboard();
+    }
+
     private void StopWriting()
     {
-        if (!_writing) return;
-        _writing = false;
+        if (!_writing && !_hearing) return;
+        _writing = _hearing = false;
         LeaveKeyboard();
     }
 
@@ -1257,6 +1430,7 @@ public sealed class DockWindow : Window
         _wanted = true;
         _hover.Stop();
         SetOpen(true);
+        if (_bare) Stack();
         if (Current is { } section && !_message.IsEnabled) Say($"Suelta para añadir a {section.Name}");
     }
 
@@ -1297,7 +1471,7 @@ public sealed class DockWindow : Window
         _hub.RunningChanged -= Describe;
         _hub.Notified -= Say;
         _desk.Pulse.Changed -= OnPulse;
-        foreach (var t in new[] { _hover, _after, _message }) t.Stop();
+        foreach (var t in new[] { _hover, _after, _message, _renew }) t.Stop();
         DropPage();
         _handle = 0;
         base.OnClosed(e);

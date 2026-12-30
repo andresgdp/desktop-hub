@@ -52,7 +52,7 @@ public abstract class BarPage : Border
     public static BarPage For(DockWindow bar, Hub hub, HubSection section) =>
         section.Kind == SectionKind.Board ? new BoardPage(bar, hub, section) : new TasksPage(bar, hub, section);
 
-    private static TextBox? BoxAt(object source)
+    protected static TextBox? BoxAt(object source)
     {
         for (var at = source as DependencyObject; at is not null; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
             if (at is TextBox box) return box;

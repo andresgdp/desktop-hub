@@ -92,6 +92,8 @@ public sealed class Desk : IDisposable
         _pulse.Beat();
         _watch.Start();
         _wallpaper.Start();
+        // Otherwise the first look would take the current wallpaper for a new one.
+        _source = Wallpaper.Source();
         _drift.Start();
     }
 

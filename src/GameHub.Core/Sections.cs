@@ -36,6 +36,9 @@ public sealed class HubSection
     public List<string> Order { get; set; } = [];
     /// <summary>Only for items; games follow the setting they share with the library.</summary>
     public ItemSort Sort { get; set; }
+    /// <summary>Size its things take while its bar is pinned, before the scale of the bar. Null leaves the usual one.</summary>
+    public double? PinnedWidth { get; set; }
+    public double? PinnedHeight { get; set; }
     public bool Visible { get; set; } = true;
     public string DockId { get; set; } = "main";
 }

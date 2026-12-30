@@ -196,7 +196,7 @@ public sealed class Personalize : GlassDialog
         }
         Head("Al abrirse");
         _content.Children.Add(Toggle("Mantener abierta", Bound.Pinned is not null, v => Change(s => Bound.Pinned = v ? s.Sections.FirstOrDefault(x => x.Visible && x.DockId == Bound.Id)?.Id : null)));
-        _content.Children.Add(Ui.Words("Para fijar una pestaña concreta, usa el botón de la chincheta en la barra abierta.", 13.5, "GlassSoft"));
+        _content.Children.Add(Ui.Words("Para fijar una pestaña concreta, usa la chincheta de la barra abierta. Una vez fijada, cambia su tamaño arrastrando los bordes; doble clic en un borde lo restablece.", 13.5, "GlassSoft"));
         Head(Bound.Id == "main" ? "Qué se ve en reposo" : "Qué más se ve en reposo", Bound.Shape switch { DockShape.Line => "Con la forma de línea no se muestra nada.", DockShape.Drop => "En la gota cabe solo el primero.", _ => null });
         var on = Bound.Widgets;
         foreach (var (kind, name) in Widgets.All.OrderBy(w => on.Contains(w.Kind) ? on.IndexOf(w.Kind) : 100))

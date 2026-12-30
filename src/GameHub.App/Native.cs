@@ -103,6 +103,22 @@ internal static class Native
         return false;
     }
 
+    /// <summary>True when a single window of another program covers all of that area of the screen.</summary>
+    public static bool Hidden(nint hwnd, Int32Rect area)
+    {
+        const uint previous = 3;
+        const int cloaked = 14;
+        const long layered = 0x80000; // It may be see-through.
+        for (var h = GetWindow(hwnd, previous); h != 0; h = GetWindow(h, previous))
+        {
+            if (!IsWindowVisible(h) || IsIconic(h) || (GetWindowLongPtr(h, GWL_EXSTYLE) & layered) != 0) continue;
+            if (!GetWindowRect(h, out var r) || r.Left > area.X || r.Top > area.Y || r.Right < area.X + area.Width || r.Bottom < area.Y + area.Height) continue;
+            if (DwmGetWindowAttribute(h, cloaked, out var hidden, 4) == 0 && hidden != 0) continue;
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>True when the window that holds the desktop icons is in front of <paramref name="hwnd"/>.</summary>
     public static bool DesktopCovers(nint hwnd)
     {

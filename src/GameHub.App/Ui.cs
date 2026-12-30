@@ -27,6 +27,7 @@ public static class Ui
     public const string PenIcon = "M4.5,19.5 L5.5,15.5 L16,5 L19,8 L8.5,18.5 Z M14,7 L17,10";
     public const string EraserIcon = "M8.5,19 L4.3,14.8 A1.6,1.6 0 0 1 4.3,12.5 L12.3,4.5 A1.6,1.6 0 0 1 14.6,4.5 L19.5,9.4 A1.6,1.6 0 0 1 19.5,11.7 L12.2,19 Z M8.3,8.5 L15.5,15.7 M12.2,19 H20";
     public const string UndoIcon = "M8.5,5 L4.5,9 L8.5,13 M4.5,9 H14.5 A5,5 0 0 1 14.5,19 H9";
+    public const string RedoIcon = "M15.5,5 L19.5,9 L15.5,13 M19.5,9 H9.5 A5,5 0 0 0 9.5,19 H15";
     public const string NoteIcon = "M6,4.5 H18 A1.5,1.5 0 0 1 19.5,6 V14 L14,19.5 H6 A1.5,1.5 0 0 1 4.5,18 V6 A1.5,1.5 0 0 1 6,4.5 Z M19.5,14 H14 V19.5";
     public const string KeyIcon = "M12.5,15.5 A4,4 0 1 1 4.5,15.5 A4,4 0 1 1 12.5,15.5 M11.4,12.6 L19.5,4.5 M16,8 L19,11";
     public const string SeeIcon = "M3,12 C6,7.5 9,6 12,6 C15,6 18,7.5 21,12 C18,16.5 15,18 12,18 C9,18 6,16.5 3,12 Z M14.5,12 A2.5,2.5 0 1 1 9.5,12 A2.5,2.5 0 1 1 14.5,12";

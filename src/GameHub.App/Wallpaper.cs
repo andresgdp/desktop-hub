@@ -182,6 +182,7 @@ public static class Wallpaper
                         for (var i = x * width / 64; i < (x + 1) * width / 64; i += 4, count++) sum += pixels[(j * width + i) * 4 + k];
                     small[(y * 64 + x) * 3 + k] = (byte)(sum / Math.Max(1, count));
                 }
+        if (fromEngine) System.Buffers.ArrayPool<byte>.Shared.Return(pixels);
         return new WallShot(crop, w, h, small, fromEngine);
     }
 
@@ -217,6 +218,7 @@ public static class Wallpaper
         return found;
     }
 
+    /// <summary>The picture is in a rented array, which may be longer: an open bar asks for one every second.</summary>
     private static byte[]? Print(nint window, int width, int height)
     {
         var screen = GetDC(0);
@@ -228,10 +230,12 @@ public static class Wallpaper
         {
             if (bitmap == 0 || !PrintWindow(window, dc, 2)) return null;
             GdiFlush();
-            var pixels = new byte[width * height * 4];
-            Marshal.Copy(bits, pixels, 0, pixels.Length);
+            var size = width * height * 4;
+            var pixels = System.Buffers.ArrayPool<byte>.Shared.Rent(size);
+            Marshal.Copy(bits, pixels, 0, size);
             // A wallpaper that has not drawn yet gives an empty picture.
-            for (var i = 0; i < pixels.Length; i += 4 * 97) if ((pixels[i] | pixels[i + 1] | pixels[i + 2]) != 0) return pixels;
+            for (var i = 0; i < size; i += 4 * 97) if ((pixels[i] | pixels[i + 1] | pixels[i + 2]) != 0) return pixels;
+            System.Buffers.ArrayPool<byte>.Shared.Return(pixels);
             return null;
         }
         finally
