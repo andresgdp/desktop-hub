@@ -49,6 +49,11 @@ public sealed class DockWindow : Window
     private double _dressedBlur = -1;
     private DateTime _takenAt;
     private bool _doubt, _over;
+    // The wallpaper moves behind this bar, so a still of it would soon leave a darker or lighter ring at the edge.
+    private bool _drifts;
+    // The still is of the wallpaper that was there before.
+    private bool _former;
+    private bool _pinned;
     // A board or a list in the tray, and whether the keyboard is writing on it.
     private BarPage? _page;
     private bool _writing;
@@ -88,7 +93,7 @@ public sealed class DockWindow : Window
             _glass.Shine(at);
         };
         MouseLeave += (_, _) => { Follow(false); _glass.Shine(null); };
-        _hover.Tick += (_, _) => { if (!_wanted && _page?.Busy == true) return; _hover.Stop(); if (_held == 0 && !_searching && !_writing && !_dragging) SetOpen(_wanted); };
+        _hover.Tick += (_, _) => { if (!_wanted && _page?.Busy == true) return; _hover.Stop(); if (_held == 0 && !_searching && !_writing && !_dragging) { SetOpen(_wanted); if (_pinned) Stack(); } };
         _after.Tick += (_, _) => Settle();
         _message.Tick += (_, _) => { _message.Stop(); Describe(); };
         _hit.MouseLeftButtonUp += (_, _) => SetOpen(true);
@@ -115,6 +120,11 @@ public sealed class DockWindow : Window
     private bool Animated => _hub.Settings.Animations;
     private List<HubSection> Sections => _hub.Settings.Sections.Where(s => s.Visible && s.DockId == _id).ToList();
     private HubSection? Current => _section == SearchId ? null : _hub.Section(_section);
+    /// <summary>Something is being done in the bar, so it goes over the windows even if it is pinned.</summary>
+    private bool Attended => _wanted || _searching || _writing || _dragging || _held > 0;
+    /// <summary>A frosted pane is all still, without a clear centre to differ from.</summary>
+    private bool Clear => _hub.Settings.Glass.Blur < 6;
+    public bool UsesStill => Clear && !_drifts && !_doubt && _shot is not null;
     public bool SeesLiveWallpaper => _shot?.Live == true;
 
     public void Prepare()
@@ -123,9 +133,11 @@ public sealed class DockWindow : Window
         var style = Native.GetWindowLongPtr(_handle, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(_handle, Native.GWL_EXSTYLE, style | (nint)(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE));
         HwndSource.FromHwnd(_handle)!.AddHook(OnMessage);
+        if (Config.Pinned is { } tab) _section = tab;
         Apply();
         Show();
         Order();
+        FollowPin();
     }
 
     /// <summary>Takes the settings again: place, size, glass, widgets and sections.</summary>
@@ -137,6 +149,25 @@ public sealed class DockWindow : Window
         BuildSelector();
         if (_open) Fill(animate: false); else Arrange(animate: false);
         _ = DressAsync();
+        if (IsVisible) FollowPin();
+    }
+
+    /// <summary>Opens the bar when it is pinned, and lets it close again when it no longer is.</summary>
+    private void FollowPin()
+    {
+        var pinned = Config.Pinned is not null;
+        if (pinned == _pinned) return;
+        _pinned = pinned;
+        if (pinned) { SetOpen(true); Stack(); }
+        else Follow(IsMouseOver, force: true);
+    }
+
+    private void TogglePin() => _hub.ChangeSettings(_ => Config.Pinned = _pinned ? null : _section);
+
+    private void Stack()
+    {
+        Order();
+        LookBehind();
     }
 
     public nint Handle => _handle;
@@ -151,8 +182,8 @@ public sealed class DockWindow : Window
     public void Doubt()
     {
         _dress++;
-        _doubt = true;
-        _glass.Believe(false);
+        (_doubt, _drifts, _former) = (true, false, true);
+        Trust();
     }
 
     /// <summary>A still of the new wallpaper is ready.</summary>
@@ -160,6 +191,27 @@ public sealed class DockWindow : Window
     {
         _doubt = false;
         Retake();
+    }
+
+    /// <summary>The still bends at the edge only while it matches the live wallpaper seen through the centre.</summary>
+    private void Trust() => _glass.Believe(!_doubt && (_over || !_drifts || !Clear));
+
+    /// <summary>Compares the still in the glass with what the wallpaper looks like now.</summary>
+    public void Compare(WallShot now)
+    {
+        if (!UsesStill || _retake) return;
+        if (now.Live != _shot!.Live) { if (now.Live) Retake(); return; }
+        // About the smallest difference that shows as a ring.
+        if (now.Distance(_shot, Covered()) < 6) return;
+        _drifts = true;
+        Trust();
+    }
+
+    /// <summary>The part of the screen under the main pane.</summary>
+    private Rect Covered()
+    {
+        double w = SystemParameters.PrimaryScreenWidth, h = SystemParameters.PrimaryScreenHeight;
+        return new Rect((Left + _a.X - _a.W) / w, (Top + _a.Y - _a.H) / h, 2 * _a.W / w, 2 * _a.H / h);
     }
 
     /// <summary>The glass always shows the wallpaper: live over the desktop, a still of it over another window.</summary>
@@ -177,6 +229,7 @@ public sealed class DockWindow : Window
         if (over == _over) return;
         _over = over;
         _glass.OverDesktop(!over);
+        Trust();
     }
 
     // ---- Geometry ----
@@ -336,8 +389,7 @@ public sealed class DockWindow : Window
     {
         if (_shot is null) return;
         var look = _hub.Settings.Glass;
-        double w = SystemParameters.PrimaryScreenWidth, h = SystemParameters.PrimaryScreenHeight;
-        var behind = _shot.Behind(new Rect((Left + _a.X - _a.W) / w, (Top + _a.Y - _a.H) / h, 2 * _a.W / w, 2 * _a.H / h));
+        var behind = _shot.Behind(Covered());
         var tint = Images.Luminance(Desk.TintColor(look, _shot, behind > 0.6));
         // Judged by what the glass ends up looking like, not by the wallpaper alone.
         var light = behind * (1 - look.Tint / 100) + Math.Sqrt(tint) * look.Tint / 100;
@@ -358,7 +410,9 @@ public sealed class DockWindow : Window
         {
             var shot = await Desk.ShootAsync(new Rect(Left, Top, Width, Height));
             if (stamp != _dress) return;
-            (_shot, _retake, _takenAt) = (shot, false, DateTime.UtcNow);
+            // The engine did not give its picture this time: the one it gave before is closer to the truth.
+            if (!shot.Live && _shot?.Live == true && !_former && Wallpaper.Source() != 0) shot = _shot;
+            (_shot, _retake, _former, _takenAt) = (shot, false, false, DateTime.UtcNow);
             _desk.TidySoon();
         }
         var look = _hub.Settings.Glass;
@@ -368,7 +422,7 @@ public sealed class DockWindow : Window
         if (image is not null) (_dressed, _dressedBlur) = (_shot, look.Blur);
         SetTone();
         _glass.Dress(image, Desk.LightAt(_shot, Left, Top), _shot.LightColor, Desk.TintColor(look, _shot, _light), look);
-        if (!_doubt) _glass.Believe(true);
+        Trust();
     }
 
     // ---- At rest ----
@@ -436,6 +490,7 @@ public sealed class DockWindow : Window
     {
         BuildRest();
         if (!_open) Arrange(animate: true);
+        (_page as TasksPage)?.Refresh();
         // An animated wallpaper drifts away from the still in the glass.
         if (DateTime.UtcNow - _takenAt > TimeSpan.FromMinutes(3)) Retake();
     }
@@ -487,6 +542,10 @@ public sealed class DockWindow : Window
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = Upright ? new Thickness(0, 6 * s, 0, 0) : new Thickness(6 * s, 0, 0, 0) };
         tools.Children.Add(Ui.IconPress(Ui.SearchIcon, "Buscar", BeginSearch, tall, 23 * s));
         tools.Children.Add(Ui.IconPress(Ui.PlusIcon, "Nueva pestaña", () => { var menu = Ui.Menu(); Menus.Kinds(menu, NewSection); Pop(menu, _selector); }, tall, 23 * s));
+        var pinned = Config.Pinned is not null;
+        var pin = Ui.IconPress(Ui.PinIcon, pinned ? "Dejar de mantener abierta" : "Mantener abierta", TogglePin, tall, 23 * s);
+        if (pinned) pin.Paint(BackgroundProperty, "GlassFill2").Paint(ForegroundProperty, "GlassInk");
+        tools.Children.Add(pin);
         tools.Children.Add(Ui.IconPress(Ui.TuneIcon, "Personalizar", () => _desk.Personalize(_id), tall, 23 * s));
         var browse = new StackPanel { Orientation = tabs.Orientation, Margin = new Thickness(8 * s), HorizontalAlignment = Upright ? HorizontalAlignment.Stretch : HorizontalAlignment.Center, VerticalAlignment = Upright ? VerticalAlignment.Top : VerticalAlignment.Center, Children = { tabs, tools } };
         browse.Visibility = _searching ? Visibility.Hidden : Visibility.Visible;
@@ -979,7 +1038,11 @@ public sealed class DockWindow : Window
 
     private void CloseNow()
     {
-        if (_searching) EndSearch(close: true); else SetOpen(false);
+        if (_searching) { EndSearch(close: true); return; }
+        SetOpen(false);
+        if (!_pinned) return;
+        StopWriting();
+        Follow(IsMouseOver, force: true);
     }
 
     private void Copy(HubItem item)
@@ -1001,6 +1064,7 @@ public sealed class DockWindow : Window
         if (_open && !_searching && Current is { } section && !BarPage.Suits(section)) Menus.SortBy(menu, _hub, section);
         menu.Item("Volver a leer juegos y carpetas", () => { _ = _hub.RescanAsync(); _ = _hub.RescanItemsAsync(); });
         menu.Line();
+        menu.Item("Mantener abierta", TogglePin, ticked: _pinned);
         menu.Item("Personalizar…", () => _desk.Personalize(_id));
         menu.Item("Cerrar Desktop Hub", Application.Current.Shutdown);
         Pop(menu, _root);
@@ -1031,7 +1095,8 @@ public sealed class DockWindow : Window
         if (inside == _wanted && !force) return;
         _wanted = inside;
         _hover.Stop();
-        if (inside == _open || inside && _hub.Settings.OpenOnClick) return;
+        // A pinned bar does not open or close, but it does come forward and go back.
+        if (inside == _open && !_pinned || inside && !_open && _hub.Settings.OpenOnClick) return;
         // The still is renewed while the bar waits, so that nothing changes once it is moving.
         if (inside) Refresh();
         _hover.Interval = TimeSpan.FromMilliseconds(inside ? 80 : 360);
@@ -1045,7 +1110,7 @@ public sealed class DockWindow : Window
 
     private void SetOpen(bool open)
     {
-        if (open == _open) return;
+        if (open == _open || !open && _pinned) return;
         if (!open) StopWriting();
         _open = open;
         _after.Stop();
@@ -1089,13 +1154,13 @@ public sealed class DockWindow : Window
     }
 
     /// <summary>
-    /// At rest the bar lies under every window; open, or while Windows shows the desktop, it is on top.
+    /// At rest the bar lies under every window, and so does a pinned one that nobody is using; open, or while Windows shows the desktop, it is on top.
     /// The library always slides over it, never behind its glass.
     /// </summary>
     public void Order()
     {
         _ordering = true;
-        var raised = _open || _desk.ShowingDesktop;
+        var raised = _open && (!_pinned || Attended) || _desk.ShowingDesktop;
         Native.SetWindowPos(_handle, !raised ? Native.HWND_BOTTOM : _desk.Library != 0 ? _desk.Library : Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         _ordering = false;
     }
@@ -1120,6 +1185,7 @@ public sealed class DockWindow : Window
     {
         var style = Native.GetWindowLongPtr(_handle, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(_handle, Native.GWL_EXSTYLE, style & ~(nint)Native.WS_EX_NOACTIVATE);
+        if (_pinned) Stack();
         Activate();
         Native.SetForegroundWindow(_handle);
     }
@@ -1154,7 +1220,7 @@ public sealed class DockWindow : Window
         LeaveKeyboard();
         _box.Text = "";
         BuildSelector();
-        if (close) { _wanted = false; SetOpen(false); }
+        if (close && !_pinned) { _wanted = false; SetOpen(false); }
         else { Fill(animate: true); Follow(IsMouseOver, force: true); }
     }
 

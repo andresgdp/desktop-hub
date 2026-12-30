@@ -14,6 +14,7 @@ public static class Ui
 {
     public const string SearchIcon = "M17,11 A6,6 0 1 1 5,11 A6,6 0 1 1 17,11 M15.5,15.5 L20,20";
     public const string TuneIcon = "M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M17,7 A2,2 0 1 1 13,7 A2,2 0 1 1 17,7 M11,17 A2,2 0 1 1 7,17 A2,2 0 1 1 11,17";
+    public const string PinIcon = "M9,4.5 H15 M10,4.5 V10 L7,14 H17 L14,10 V4.5 M12,14 V20";
     public const string CloseIcon = "M6,6 L18,18 M18,6 L6,18";
     public const string PlusIcon = "M12,5 V19 M5,12 H19";
     public const string CopyIcon = "M11,8 H17 A3,3 0 0 1 20,11 V17 A3,3 0 0 1 17,20 H11 A3,3 0 0 1 8,17 V11 A3,3 0 0 1 11,8 M4,15 V7 A3,3 0 0 1 7,4 H15";

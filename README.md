@@ -19,6 +19,7 @@ La primera vez se abre una guía para elegir juegos, programas, carpetas, tabler
 |---|---|
 | Abrir la barra | Pasar el cursor por encima (o con un clic, si lo prefieres) |
 | Buscar en todo | `Ctrl+Alt+Espacio`, la lupa, o abrir la app otra vez |
+| Mantener abierta una pestaña | La chincheta de la barra abierta, clic derecho en la barra, o Personalizar > Barra |
 | Añadir | Arrastrar archivos, programas o carpetas a una pestaña, o el botón + |
 | Cambiar el orden de archivos, programas y juegos | Arrastrarlos dentro de su pestaña, o clic derecho > Mover antes o después |
 | Ordenar por nombre, fecha o tipo; los juegos, por recientes, nombre o más jugados | Clic derecho > Ordenar por |
@@ -27,6 +28,8 @@ La primera vez se abre una guía para elegir juegos, programas, carpetas, tabler
 | Adjuntar un documento | Arrastrarlo desde la barra a otro programa, o el botón de copiar |
 | Personalizar | El icono de controles, o clic derecho en la barra |
 | Biblioteca de juegos a pantalla grande | `Ctrl+Alt+G` |
+
+La barra se cierra al apartar el cursor, salvo que la fijes con la chincheta. Fijada, queda abierta sobre el escritorio, detrás de las demás ventanas mientras no la uses, y al iniciar la app se abre en la pestaña que fijaste.
 
 Quitar algo de la barra nunca borra el archivo.
 
@@ -44,7 +47,7 @@ En la biblioteca de juegos: flechas, rueda o cruceta para moverse; `Enter` o A p
 
 ## Recursos
 
-El centro del cristal claro es transparente de verdad: se ve el fondo tal cual, aunque se mueva. El borde curva una imagen fija del fondo y solo se dibuja mientras algo se mueve. En reposo no hay animaciones: un aviso por minuto para el reloj y una comprobación ligera de qué hay en primer plano. Cuando cambia el fondo, Wallpaper Engine lo anuncia y el cristal muestra solo el escritorio en vivo hasta tener la imagen nueva. Sobre la ventana de otro programa, el cristal sigue mostrando el fondo. Con un fondo animado, la imagen se renueva al acercar el cursor o cada tres minutos.
+El centro del cristal claro es transparente de verdad: se ve el fondo tal cual, aunque se mueva. El borde curva una imagen fija del fondo y solo se dibuja mientras algo se mueve. En reposo no hay animaciones: un aviso por minuto para el reloj y una comprobación ligera de qué hay en primer plano. Cuando cambia el fondo, Wallpaper Engine lo anuncia y el cristal muestra solo el escritorio en vivo hasta tener la imagen nueva. Sobre la ventana de otro programa, el cristal sigue mostrando el fondo. Con un fondo animado, la imagen se renueva al acercar el cursor o cada tres minutos. Una vez por minuto se compara con el fondo real; donde el fondo cambia mucho detrás de una barra, el borde deja de usar la imagen y se queda transparente en vivo, para que no aparezca un anillo oscuro.
 
 ## Estructura
 

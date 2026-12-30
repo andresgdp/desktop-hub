@@ -58,13 +58,14 @@ public sealed class Glass : FrameworkElement
     private double _flow;
     private readonly Stopwatch _clock = new();
     private double _last;
-    private bool _moving, _placed;
+    private bool _moving, _placed, _dressed;
 
     public Glass()
     {
         IsHitTestVisible = false;
         _pane.Effect = _effect;
-        _now[Trust] = _goal[Trust] = _now[Live] = _goal[Live] = 100;
+        // Without a still yet, the edge would be black.
+        _now[Live] = _goal[Live] = 100;
         AddVisualChild(_pane);
     }
 
@@ -84,6 +85,7 @@ public sealed class Glass : FrameworkElement
             RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.Linear);
             brush.Freeze();
             _effect.SetValue(GlassEffect.WallProperty, brush);
+            if (!_dressed) (_dressed, _now[Trust], _goal[Trust]) = (true, 100, 100);
         }
         _refraction = look.Refraction;
         _rim = look.Rim / 100;
@@ -136,8 +138,8 @@ public sealed class Glass : FrameworkElement
     }
 
     /// <summary>
-    /// The wallpaper is changing: the still is hidden at once and the whole pane shows the live desktop.
-    /// When a new still arrives, the bent edge comes back softly.
+    /// The still no longer looks like the wallpaper: it is hidden at once and the whole pane shows the live desktop.
+    /// When it can be trusted again, the bent edge comes back softly.
     /// </summary>
     public void Believe(bool still)
     {

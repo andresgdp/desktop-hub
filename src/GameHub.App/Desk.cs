@@ -23,6 +23,10 @@ public sealed class Desk : IDisposable
     private readonly DispatcherTimer _watch = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _tidy = new(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer _wallpaper = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(6) };
+    // Looks at the wallpaper more often at first, then once a minute, to learn behind which bars it moves.
+    private readonly DispatcherTimer _drift = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
+    private int _looks;
+    private bool _looking;
     private ContextMenu? _menu;
     private Personalize? _panel;
     private WelcomeGuide? _guide;
@@ -58,6 +62,13 @@ public sealed class Desk : IDisposable
             _ = ChangeAsync();
         };
         _tidy.Tick += (_, _) => { _tidy.Stop(); GC.Collect(2, GCCollectionMode.Aggressive, true, true); };
+        // The first seconds are left out: the wallpaper may still be loading and the stills are renewed anyway.
+        _drift.Tick += (_, _) =>
+        {
+            if (++_looks > 15) _drift.Stop();
+            else if (_looks > 3) _ = LookForDriftAsync();
+        };
+        _pulse.Changed += () => { if (_looks > 15) _ = LookForDriftAsync(); };
         // At sign-in the bars are ready before Wallpaper Engine draws anything.
         _wallpaper.Tick += (_, _) =>
         {
@@ -81,6 +92,7 @@ public sealed class Desk : IDisposable
         _pulse.Beat();
         _watch.Start();
         _wallpaper.Start();
+        _drift.Start();
     }
 
     public event Action? WallpaperChanged;
@@ -109,7 +121,8 @@ public sealed class Desk : IDisposable
             if (turn != _change) return;
             var shot = await Task.Run(() => Wallpaper.Take(new Int32Rect(0, 0, 1, 1)));
             if (turn != _change) return;
-            var steady = last is not null && last.Live == shot.Live && last.Distance(shot) < 2.5;
+            // While the engine has a window but no picture in it, what was taken is the wallpaper of Windows.
+            var steady = (shot.Live || Wallpaper.Source() == 0) && last is not null && last.Live == shot.Live && last.Distance(shot) < 2.5;
             last = shot;
             if (steady && clock.ElapsedMilliseconds > 350) break;
         }
@@ -120,6 +133,24 @@ public sealed class Desk : IDisposable
         _tries = 13;
         _wallpaper.Stop();
         _wallpaper.Start();
+        _looks = 0;
+        _drift.Stop();
+        _drift.Start();
+    }
+
+    /// <summary>Tells the bars what the wallpaper looks like now, so that none keeps an edge that no longer matches it.</summary>
+    private async Task LookForDriftAsync()
+    {
+        if (_looking || !_docks.Values.Any(d => d.UsesStill)) return;
+        _looking = true;
+        var turn = _change;
+        try
+        {
+            var shot = await Task.Run(() => Wallpaper.Take(new Int32Rect(0, 0, 1, 1)));
+            if (turn != _change) return;
+            foreach (var dock in _docks.Values) dock.Compare(shot);
+        }
+        finally { _looking = false; }
     }
 
     private void RetakeAll()
@@ -244,6 +275,7 @@ public sealed class Desk : IDisposable
         Native.UnhookWinEvent(_hook);
         _changes.Dispose();
         _watch.Stop();
+        _drift.Stop();
         _marker.Dispose();
     }
 }

@@ -62,6 +62,17 @@ public sealed class WallShot
         return (double)sum / _small.Length;
     }
 
+    /// <summary>Average difference, 0 to 255, in an area given as fractions of the screen.</summary>
+    public double Distance(WallShot other, Rect area)
+    {
+        double sum = 0;
+        var count = 0;
+        for (var y = Math.Clamp((int)(area.Top * 36), 0, 35); y <= Math.Clamp((int)(area.Bottom * 36), 0, 35); y++)
+            for (var x = Math.Clamp((int)(area.Left * 64), 0, 63); x <= Math.Clamp((int)(area.Right * 64), 0, 63); x++, count++)
+                for (var k = 0; k < 3; k++) sum += Math.Abs(_small[(y * 64 + x) * 3 + k] - other._small[(y * 64 + x) * 3 + k]) / 3.0;
+        return count == 0 ? 0 : sum / count;
+    }
+
     /// <summary>Average brightness, 0 to 1, of an area given as fractions of the screen.</summary>
     public double Behind(Rect area)
     {

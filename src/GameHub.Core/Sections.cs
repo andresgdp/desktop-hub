@@ -52,6 +52,8 @@ public sealed class DockConfig
     public List<WidgetKind> Widgets { get; set; } = [WidgetKind.Clock];
     /// <summary>What a bar with its own section shows at rest, before its widgets.</summary>
     public SignLook Sign { get; set; } = SignLook.Icon;
+    /// <summary>Id of the section with which the bar stays open. Null, as by default, closes it when the pointer leaves.</summary>
+    public string? Pinned { get; set; }
 }
 
 public sealed class GlassConfig

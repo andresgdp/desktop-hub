@@ -16,6 +16,7 @@ public sealed class TasksPage : BarPage
     private readonly Button _back, _next, _today;
     private readonly TextBox _new;
     private int _shift;
+    private DateOnly _built;
 
     public TasksPage(DockWindow bar, Hub hub, HubSection section) : base(bar, hub, section)
     {
@@ -59,6 +60,14 @@ public sealed class TasksPage : BarPage
         _ => "Lo que apuntes aquí aparecerá ese día",
     };
 
+    /// <summary>A bar that stays open sees midnight pass. Whoever is writing is not interrupted.</summary>
+    public void Refresh()
+    {
+        if (_built == Today || IsKeyboardFocusWithin) return;
+        Build();
+        Bar.Describe();
+    }
+
     private void Go(int shift)
     {
         _shift = shift;
@@ -84,6 +93,7 @@ public sealed class TasksPage : BarPage
 
     private void Build()
     {
+        _built = Today;
         var shown = DayTasks.On(_tasks, Day, Today);
         var name = Day.ToString(Day.Year == Today.Year ? "dddd d 'de' MMMM" : "d 'de' MMMM 'de' yyyy", CultureInfo.GetCultureInfo("es"));
         _title.Text = _shift switch { 0 => "Hoy, " + name, 1 => "Mañana, " + name, -1 => "Ayer, " + name, _ => char.ToUpper(name[0]) + name[1..] };
