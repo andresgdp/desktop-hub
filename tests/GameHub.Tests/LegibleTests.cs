@@ -32,4 +32,15 @@ public class LegibleTests
             foreach (var now in new[] { true, false })
                 Assert.True(Legible.Contrast(Legible.DarkInk(pane, now) ? 0.05 : 1, pane) >= 4, $"{pane:0.00}");
     }
+
+    [Fact]
+    public void Glass_with_the_colour_of_the_wallpaper_does_not_keep_turning()
+    {
+        Assert.True(Legible.PaleGlass(0.65, null));
+        Assert.False(Legible.PaleGlass(0.55, null));
+        // A moving wallpaper goes a little to one side and the other.
+        foreach (var behind in new[] { 0.52, 0.6, 0.68 }) foreach (var now in new[] { true, false }) Assert.Equal(now, Legible.PaleGlass(behind, now));
+        Assert.True(Legible.PaleGlass(0.85, false));
+        Assert.False(Legible.PaleGlass(0.3, true));
+    }
 }

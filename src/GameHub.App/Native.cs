@@ -175,6 +175,8 @@ internal static class Native
 
     public static bool ButtonDown() => ((GetAsyncKeyState(1) | GetAsyncKeyState(2)) & 0x8000) != 0;
 
+    public static bool IsTopmost(nint hwnd) => (GetWindowLongPtr(hwnd, GWL_EXSTYLE) & 8) != 0;
+
     /// <summary>True when the window that holds the desktop icons is in front of <paramref name="hwnd"/>.</summary>
     public static bool DesktopCovers(nint hwnd)
     {

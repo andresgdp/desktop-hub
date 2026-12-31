@@ -464,7 +464,7 @@ public sealed partial class DockWindow : Window
     /// <summary>A still of the new wallpaper is ready.</summary>
     public void Wear()
     {
-        _doubt = false;
+        (_doubt, _paleFor) = (false, null);
         Retake();
     }
 
@@ -821,7 +821,7 @@ public sealed partial class DockWindow : Window
         if (_shot is null) return;
         var look = Look;
         var behind = OverWindows && _scene is not null ? _scene.Bright : _shot.Behind(Covered());
-        var tint = Images.Luminance(Desk.TintColor(look, _shot, behind > 0.6));
+        var tint = Images.Luminance(Desk.TintColor(look, _shot, _pale));
         // Judged by what the glass ends up looking like, not by the wallpaper alone.
         var light = behind * (1 - look.Tint / 100) + Math.Sqrt(tint) * look.Tint / 100;
         light = light + (1 - light) * look.Bright / 100 * 0.4;
@@ -832,6 +832,24 @@ public sealed partial class DockWindow : Window
         _light = !_light;
         Ui.Tone(Resources, _light);
         BuildRest();
+    }
+
+    // Whether the glass is the pale kind or the dark one, and the wallpaper and the place it was chosen for.
+    private bool _pale;
+    private (Rect Area, bool Live)? _paleFor;
+
+    /// <summary>
+    /// Chosen from the wallpaper where the bar rests. The windows that pass behind and the size it takes when it opens
+    /// have no say, or it would keep turning from pale to dark.
+    /// </summary>
+    private void ChooseGlass()
+    {
+        if (_shot is null || _carried || _open && !_pinned && _paleFor is not null) return;
+        var area = Covered();
+        var same = _paleFor is { } then && then.Live == _shot.Live
+            && Math.Abs(then.Area.X + then.Area.Width / 2 - area.X - area.Width / 2) < 0.05 && Math.Abs(then.Area.Y + then.Area.Height / 2 - area.Y - area.Height / 2) < 0.05;
+        _pale = Legible.PaleGlass(_shot.Behind(area), same ? _pale : null);
+        if (!same) _paleFor = (area, _shot.Live);
     }
 
     private void DressPage()
@@ -859,8 +877,9 @@ public sealed partial class DockWindow : Window
         var image = OverWindows && _scene is not null && _hub.Settings.GlassOverWindows || _dressed == _shot && _dressedBlur == look.Blur ? null : await Task.Run(() => _shot.Blurred(Math.Max(2, look.Blur)));
         if (stamp != _dress) return;
         if (image is not null) (_dressed, _dressedBlur) = (_shot, look.Blur);
+        ChooseGlass();
         SetTone();
-        _glass.Dress(image, Desk.LightAt(_shot, Left, Top, Dpi), _shot.LightColor, Desk.TintColor(look, _shot, _light), look);
+        _glass.Dress(image, Desk.LightAt(_shot, Left, Top, Dpi), _shot.LightColor, Desk.TintColor(look, _shot, _pale), look);
         _moved = false;
         if (!_carried) _wall = null;
         Trust();
@@ -1704,9 +1723,20 @@ public sealed partial class DockWindow : Window
     public void Order()
     {
         _ordering = true;
-        var raised = _open && (!_pinned || Attended) || _carried || _desk.IsArranging || _desk.ShowingDesktop || Config.OnTop && !Hushed;
-        Native.SetWindowPos(_handle, !raised ? Native.HWND_BOTTOM : _desk.Front != 0 ? _desk.Front : Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        _raised = Raised;
+        Native.SetWindowPos(_handle, !_raised ? Native.HWND_BOTTOM : _desk.Front != 0 ? _desk.Front : Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         _ordering = false;
+    }
+
+    // What it was last asked to be.
+    private bool _raised;
+    private bool Raised => _open && (!_pinned || Attended) || _carried || _desk.IsArranging || _desk.ShowingDesktop || Config.OnTop && !Hushed;
+
+    /// <summary>Puts the bar back in its place if Windows left it in another: behind the desktop, above all.</summary>
+    public void Stay()
+    {
+        if (_handle == 0 || !IsVisible || _desk.Front != 0) return;
+        if (_raised != Native.IsTopmost(_handle) || _desk.ShowingDesktop && Native.DesktopCovers(_handle)) Order();
     }
 
     // ---- Search ----

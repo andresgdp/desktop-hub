@@ -21,6 +21,9 @@ public sealed class Desk : IDisposable
     private readonly Native.WinEventProc _onForeground;
     private readonly nint _hook;
     private readonly DispatcherTimer _watch = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+    // Windows announces another window in front before it has finished moving them all.
+    private readonly DispatcherTimer _settling = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
+    private int _checks;
     private readonly DispatcherTimer _tidy = new(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer _wallpaper = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(6) };
     // Looks at the wallpaper more often at first, then once a minute, to learn behind which bars it moves.
@@ -51,9 +54,10 @@ public sealed class Desk : IDisposable
         _tray = new Tray(_marker.Handle, Search, TrayMenu);
         hub.Notified += told => Notice.Show(this, told);
         _edges.Tick += (_, _) => WatchEdges();
-        _onForeground = (_, _, _, _, _, _, _) => { FollowDesktop(); _calm = 0; foreach (var dock in _docks.Values) dock.LookBehind(); };
+        _onForeground = (_, _, _, _, _, _, _) => { FollowDesktop(); (_calm, _checks) = (0, 0); _settling.Start(); foreach (var dock in _docks.Values) dock.LookBehind(); };
         _hook = Native.SetWinEventHook(EventForeground, EventForeground, 0, _onForeground, 0, 0, 0);
         _changes = new WallpaperWatch(() => _ = ChangeAsync());
+        _settling.Tick += (_, _) => { FollowDesktop(); if (++_checks > 16) _settling.Stop(); };
         // Windows does not always announce "show desktop", so also look now and then.
         _watch.Tick += (_, _) =>
         {
@@ -464,7 +468,11 @@ public sealed class Desk : IDisposable
     {
         var showing = Native.DesktopCovers(_marker.Handle);
         var full = Native.FullScreen();
-        if (showing == ShowingDesktop && full == Filled) return;
+        if (showing == ShowingDesktop && full == Filled)
+        {
+            foreach (var dock in _docks.Values) dock.Stay();
+            return;
+        }
         (ShowingDesktop, Filled) = (showing, full);
         foreach (var dock in _docks.Values) dock.Order();
     }
@@ -528,6 +536,7 @@ public sealed class Desk : IDisposable
         Native.UnhookWinEvent(_hook);
         _changes.Dispose();
         _watch.Stop();
+        _settling.Stop();
         _drift.Stop();
         _live.Stop();
         _edges.Stop();

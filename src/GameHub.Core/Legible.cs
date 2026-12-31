@@ -18,6 +18,10 @@ public static class Legible
     /// <summary>The ink of a pane that bright: dark letters once they read better than white ones. It takes a clear change to turn.</summary>
     public static bool DarkInk(double pane, bool now) => pane > (now ? 0.46 : 0.49);
 
+    /// <summary>Whether glass with the colour of the wallpaper is the pale kind or the dark one, from what lies behind it. Once chosen, only a wallpaper that is clearly otherwise turns it.</summary>
+    /// <param name="now">What it is, or null when it has yet to be chosen.</param>
+    public static bool PaleGlass(double behind, bool? now) => behind > (now switch { true => 0.48, false => 0.72, _ => 0.6 });
+
     /// <summary>How opaque a dark sheet has to be over a pane for its faint white letters to be read.</summary>
     public static double Sheet(double pane, double dark, double opacity = 0.8)
     {
