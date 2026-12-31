@@ -50,7 +50,7 @@ public sealed class Desk : IDisposable
         const uint keys = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT;
         LibraryKeyWorks = Native.RegisterHotKey(_marker.Handle, LibraryKey, keys, 'G');
         SearchKeyWorks = Native.RegisterHotKey(_marker.Handle, SearchKey, keys, 0x20);
-        _onForeground = (_, _, _, _, _, _, _) => { FollowDesktop(); foreach (var dock in _docks.Values) dock.LookBehind(); };
+        _onForeground = (_, _, _, _, _, _, _) => { FollowDesktop(); _calm = 0; foreach (var dock in _docks.Values) dock.LookBehind(); };
         _hook = Native.SetWinEventHook(EventForeground, EventForeground, 0, _onForeground, 0, 0, 0);
         _changes = new WallpaperWatch(() => _ = ChangeAsync());
         // Windows does not always announce "show desktop", so also look now and then.
@@ -108,6 +108,20 @@ public sealed class Desk : IDisposable
     public event Action? WallpaperChanged;
     /// <summary>Window of the library while it is open. The bars stay under it.</summary>
     public nint Library { get; private set; }
+    private nint _front;
+    /// <summary>What the bars stay under: the library or, without it, the window with options that is in use.</summary>
+    public nint Front => Library != 0 ? Library : _front;
+
+    /// <summary>A window with options is in use, or no longer. Bars that are always on top would hide it otherwise.</summary>
+    public void Raise(nint window, bool yes)
+    {
+        if (!yes && _front != window) return;
+        _front = yes ? window : 0;
+        foreach (var dock in _docks.Values) dock.Order();
+    }
+
+    /// <summary>What the bars take up of a place of the screen now.</summary>
+    public double Taken(Rect place) => _docks.Values.Select(d => Rect.Intersect(d.Shape, place)).Where(r => !r.IsEmpty).Sum(r => r.Width * r.Height);
     public bool IsDock(nint window) => _docks.Values.Any(d => d.Handle == window);
 
     public void Under(nint library)
@@ -180,6 +194,45 @@ public sealed class Desk : IDisposable
             for (var i = 0; i < docks.Count; i++) docks[i].FollowWallpaper(seen[i], areas[i]);
         }
         finally { _following = false; }
+    }
+
+    private bool _watching;
+    private int _calm;
+
+    /// <summary>
+    /// Draws in the glass the windows of other programs behind the bars. It looks often while they move and little when
+    /// they rest, and stops when there is none.
+    /// </summary>
+    public async void WatchWindows()
+    {
+        _calm = 0;
+        if (_watching) return;
+        _watching = true;
+        try
+        {
+            while (true)
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var (any, moved) = (false, false);
+                foreach (var dock in _docks.Values.ToList())
+                {
+                    if (FullScreen || dock.Watches() is not { } look) continue;
+                    any = true;
+                    if (await Backdrop.LookAsync(look.Area, look.Pane, [.. _docks.Values.Select(d => d.Handle).Union(look.Above)], look.Last, look.Blur) is not { } scene) continue;
+                    moved |= scene.Image is not null;
+                    dock.See(scene, look.Area);
+                }
+                if (!any && !_docks.Values.Any(d => d.HasWindowsBehind)) return;
+                _calm = moved ? 0 : _calm + 1;
+                // Without the live glass, it only looks to choose the ink.
+                var wait = !any || !Hub.Settings.GlassOverWindows ? 1000 : _calm > 40 ? 500 : _calm > 8 ? 250 : 66;
+                // Whoever needs it at once sets the calm back to zero.
+                var calm = _calm;
+                do await Task.Delay((int)Math.Clamp(wait - clock.ElapsedMilliseconds, 15, 60));
+                while (clock.ElapsedMilliseconds < wait && _calm >= calm);
+            }
+        }
+        finally { _watching = false; }
     }
 
     private void RetakeAll()

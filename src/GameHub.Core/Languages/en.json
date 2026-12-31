@@ -236,7 +236,6 @@
   "No se pudo conectar. Inténtalo de nuevo.": "Could not connect. Try again.",
   "No apareció esa ciudad. Revisa cómo está escrita.": "That city did not turn up. Check the spelling.",
   "Estilo": "Style",
-  "Claro": "Clear",
   "Prisma": "Prism",
   "Niebla": "Fog",
   "Humo": "Smoke",
@@ -575,5 +574,18 @@
   "Tamaño de los elementos": "Size of the items",
   "Ancho": "Width",
   "Alto": "Height",
-  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "To pin a particular tab, use the pushpin in the open bar."
+  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "To pin a particular tab, use the pushpin in the open bar.",
+  "Cristalino": "Crystal",
+  "Con tu fondo animado, el borde se mueve con él y usa algo más de procesador. Niebla, Humo y Sólido casi no gastan.": "With your animated wallpaper, the edge moves along with it and uses a bit more processor. Fog, Smoke and Solid use almost none.",
+  "Sonidos": "Sounds",
+  "Clics y gotas que acompañan cada movimiento.": "Clicks and drops that go with every movement.",
+  "Efectos de sonido": "Sound effects",
+  "También al pasar por los elementos": "Also when passing over the items",
+  "Volumen": "Volume",
+  "Hecho por {0}, en GitHub": "Made by {0}, on GitHub",
+  "Hecho por": "Made by",
+  "Si te gusta, dale una estrella en GitHub": "If you like it, give it a star on GitHub",
+  "Vidrio vivo sobre tus ventanas": "Live glass over your windows",
+  "Los hubs siempre visibles usan Niebla en lugar de un vidrio transparente, para que se lean sobre tus ventanas.": "Hubs that are always visible use Fog instead of see-through glass, so they can be read over your windows.",
+  "Encima de otro programa, el vidrio lo curva y lo desenfoca al momento. Usa algo de procesador solo mientras está encima; si lo apagas, ahí muestra tu fondo de pantalla.": "Over another program, the glass bends and blurs it live. It uses some processor only while it is over it; if you turn it off, it shows your wallpaper there."
 }

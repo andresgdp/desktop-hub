@@ -120,6 +120,7 @@ public sealed class WelcomeGuide : GlassDialog
         plan.Folders.AddRange(ChosenFolders());
         plan.Starters.AddRange(Offered().Where(o => _starters.Contains(o.Id) && !(o.Folder is { } f && plan.Folders.Any(p => string.Equals(p.Path, f, StringComparison.OrdinalIgnoreCase)))).Select(o => (o.Name, o.Folder, o.Sort, o.Sign)));
         _hub.EditLayout(s => plan.Apply(s, _hub.Data));
+        Sounds.Play(Cue.Done);
         Close();
     }
 
@@ -397,6 +398,12 @@ public sealed class WelcomeGuide : GlassDialog
         var again = Ui.Words(L.T("La guía se repite desde Configuración.") + " " + L.T("Para mover una barra, arrástrala; para separar una pestaña, arrástrala fuera."), 15, "GlassSoft");
         again.Margin = new Thickness(0, 4, 0, 0);
         rows.Children.Add(again);
+        rows.Children.Add(Engraving.Signature(_hub));
+        var sign = Ui.Icon(Ui.StarIcon, 17, 1.4);
+        sign.Margin = new Thickness(0, 0, 8, 0);
+        var star = Ui.Press(new StackPanel { Orientation = Orientation.Horizontal, Children = { sign, new TextBlock { Text = L.T("Si te gusta, dale una estrella en GitHub"), VerticalAlignment = VerticalAlignment.Center } } }, L.T("Si te gusta, dale una estrella en GitHub"), Engraving.OpenProject);
+        (star.Height, star.Padding, star.HorizontalAlignment, star.Margin) = (38, new Thickness(16, 0, 18, 0), HorizontalAlignment.Center, new Thickness(0, 12, 0, 4));
+        rows.Children.Add(star.Paint(BackgroundProperty, "GlassFill"));
         return Scroller(rows);
     }
 
@@ -412,7 +419,7 @@ public sealed class WelcomeGuide : GlassDialog
     private static CheckBox Toggle(string label, bool value, Action<bool> changed)
     {
         var box = new CheckBox { Content = label, IsChecked = value, Style = Ui.Look("Switch") };
-        box.Click += (_, _) => changed(box.IsChecked == true);
+        box.Click += (_, _) => { changed(box.IsChecked == true); Sounds.Play(box.IsChecked == true ? Cue.On : Cue.Off); };
         return box;
     }
 

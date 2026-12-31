@@ -236,7 +236,6 @@
   "No se pudo conectar. Inténtalo de nuevo.": "接続できませんでした。もう一度お試しください。",
   "No apareció esa ciudad. Revisa cómo está escrita.": "その都市は見つかりませんでした。つづりを確認してください。",
   "Estilo": "スタイル",
-  "Claro": "クリア",
   "Prisma": "プリズム",
   "Niebla": "フォグ",
   "Humo": "スモーク",
@@ -575,5 +574,18 @@
   "Tamaño de los elementos": "項目のサイズ",
   "Ancho": "幅",
   "Alto": "高さ",
-  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "特定のタブを固定するには、開いたバーの画びょうを使います。"
+  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "特定のタブを固定するには、開いたバーの画びょうを使います。",
+  "Cristalino": "クリスタル",
+  "Con tu fondo animado, el borde se mueve con él y usa algo más de procesador. Niebla, Humo y Sólido casi no gastan.": "動く壁紙では、縁も一緒に動くためプロセッサを少し多く使います。フォグ、スモーク、単色はほとんど使いません。",
+  "Sonidos": "サウンド",
+  "Clics y gotas que acompañan cada movimiento.": "動きに合わせて鳴るクリック音としずくの音。",
+  "Efectos de sonido": "効果音",
+  "También al pasar por los elementos": "項目に触れたときも鳴らす",
+  "Volumen": "音量",
+  "Hecho por {0}, en GitHub": "{0} 作（GitHub）",
+  "Hecho por": "制作",
+  "Si te gusta, dale una estrella en GitHub": "気に入ったら、GitHubでスターをお願いします",
+  "Vidrio vivo sobre tus ventanas": "ウィンドウの上でも動くガラス",
+  "Los hubs siempre visibles usan Niebla en lugar de un vidrio transparente, para que se lean sobre tus ventanas.": "常に表示するハブは、ウィンドウの上でも読めるように、透明なガラスの代わりにフォグを使います。",
+  "Encima de otro programa, el vidrio lo curva y lo desenfoca al momento. Usa algo de procesador solo mientras está encima; si lo apagas, ahí muestra tu fondo de pantalla.": "ほかのプログラムの上では、ガラスがその表示をリアルタイムで曲げてぼかします。重なっている間だけプロセッサを少し使います。オフにすると、そこには壁紙が表示されます。"
 }

@@ -111,7 +111,9 @@ public sealed partial class DockWindow : Window
         _flow = new Flow(_tray, _scroll, () => _dragging || !IsMouseOver ? null : Mouse.GetPosition(_tray) is var p && new Rect(0, 0, _tray.Width, _tray.Height).Contains(p) ? p : null);
         _flow.Moved += at =>
         {
-            _first = Math.Clamp((int)Math.Floor(at / LineStep + 0.02), 0, Math.Max(0, TotalLines - Shown));
+            var first = Math.Clamp((int)Math.Floor(at / LineStep + 0.02), 0, Math.Max(0, TotalLines - Shown));
+            if (first != _first) Passed(first);
+            _first = first;
             Make(animate: false, 0);
             PlaceThumb(_a.Bounds);
             Glimpse();
@@ -133,6 +135,7 @@ public sealed partial class DockWindow : Window
             _glass.Shine(at);
             if (Flows) _flow.Wake();
         };
+        MouseEnter += (_, _) => Sounds.Ready();
         MouseLeave += (_, _) => { if (!_carried) _quiet = false; Follow(false); _glass.Shine(null); if (Flows) _flow.Wake(); };
         _hover.Tick += (_, _) => { if (!_wanted && _page?.Busy == true) return; _hover.Stop(); if (_held == 0 && !_searching && !_writing && !_dragging && !_sizing && !_carried) { SetOpen(_wanted); if (_pinned) Stack(); } };
         _after.Tick += (_, _) => Settle();
@@ -170,11 +173,11 @@ public sealed partial class DockWindow : Window
     /// <summary>Something is being done in the bar, so it goes over the windows even if it is pinned.</summary>
     private bool Attended => _wanted || _searching || _writing || _dragging || _sizing || _carried || _held > 0;
     /// <summary>A frosted pane is all still, without a clear centre to differ from.</summary>
-    private bool Clear => _hub.Settings.Glass.Blur < 6;
-    /// <summary>The bent edge is there to be seen: with little curve or much colour, following the wallpaper would be work for nothing.</summary>
-    private bool Bends => _hub.Settings.Glass is { Tint: < 40, Refraction: >= 10 };
+    private bool Clear => Look.Blur < 6;
+    /// <summary>The glass the user chose, or fog in its place where clear glass would let the windows under it get mixed up with the bar.</summary>
+    private GlassConfig Look => _hub.Settings.Glass is var chosen && Config.OnTop && chosen.TooClear ? chosen.Foggy() : chosen;
     /// <summary>The wallpaper moves behind this bar and somebody can see it.</summary>
-    public bool FollowsWallpaper => _drifts && Clear && Bends && !_doubt && !_moved && !_sizing && !_carried && IsVisible && !Native.Hidden(_handle, Pixels(_a.Bounds));
+    public bool FollowsWallpaper => _drifts && !OverWindows && Look.Follows && !_doubt && !_moved && !_sizing && !_carried && IsVisible && !Native.Hidden(_handle, Pixels(_a.Bounds));
 
     /// <summary>The window with the margin that the glass needs, in pixels.</summary>
     public Int32Rect Around_()
@@ -220,6 +223,8 @@ public sealed partial class DockWindow : Window
         if (Config.OnTop == _onTop) return;
         _onTop = Config.OnTop;
         Stack();
+        // Its glass may be another now.
+        Forget();
     }
 
     /// <summary>Opens the bar when it is pinned, and lets it close again when it no longer is.</summary>
@@ -236,11 +241,16 @@ public sealed partial class DockWindow : Window
         Stack();
     }
 
-    private void TogglePin() => _hub.ChangeSettings(_ => Config.Pinned = _pinned ? null : _section);
+    private void TogglePin()
+    {
+        Sounds.Play(_pinned ? Cue.Off : Cue.On);
+        _hub.ChangeSettings(_ => Config.Pinned = _pinned ? null : _section);
+    }
 
     private void ToggleOnTop()
     {
         _hub.ChangeSettings(_ => Config.OnTop = !Config.OnTop);
+        Sounds.Play(Config.OnTop ? Cue.On : Cue.Off);
         Say(Config.OnTop ? L.T("Este hub queda por encima de tus ventanas") : L.T("Este hub vuelve a quedar detrás de tus ventanas"));
     }
 
@@ -394,7 +404,7 @@ public sealed partial class DockWindow : Window
                     var before = (_cell, _columns, _lines, _sideways);
                     Measure();
                     if (_page is not null || before == (_cell, _columns, _lines, _sideways)) Arrange(animate: false);
-                    else Fill(animate: false);
+                    else { Sounds.Play(Cue.Tick, 1.1); Fill(animate: false); }
                 };
                 grip.MouseLeftButtonUp += (_, e) => { e.Handled = true; grip.ReleaseMouseCapture(); };
                 grip.LostMouseCapture += (_, _) =>
@@ -463,7 +473,7 @@ public sealed partial class DockWindow : Window
     /// </summary>
     private void Trust()
     {
-        _glass.Believe(!_doubt && (_wall is not null || !_moved && !_carried));
+        _glass.Believe(OverWindows ? _scene is not null || !Plain : !_doubt && (_wall is not null || !_moved && !_carried));
     }
 
     /// <summary>Compares the still in the glass with what the wallpaper looks like now.</summary>
@@ -484,7 +494,59 @@ public sealed partial class DockWindow : Window
         return new Rect((Left + _a.X - _a.W) / w, (Top + _a.Y - _a.H) / h, 2 * _a.W / w, 2 * _a.H / h);
     }
 
-    /// <summary>The glass always shows the wallpaper: live over the desktop, a still of it over another window.</summary>
+    /// <summary>There are windows of other programs behind, so the glass is about them and not about the wallpaper. In the hand, it keeps the wallpaper.</summary>
+    private bool OverWindows => _over && !_carried;
+    public bool HasWindowsBehind => _over;
+    /// <summary>Nothing but clear glass at rest: with no picture of what is behind, it can simply let it through.</summary>
+    private bool Plain => Clear && !_open;
+    // What was behind the last time it was looked at, and since when the ink suits it.
+    private Scene? _scene;
+    private long _inkedAt, _shapedAt;
+    private Rect _formerGlass;
+
+    /// <summary>What has to be looked at to draw the glass over other windows. Null when there is no need.</summary>
+    public (Int32Rect Area, Int32Rect Pane, nint[] Above, ulong Last, double Blur)? Watches()
+    {
+        if (!OverWindows || _sizing || !IsVisible || Native.Hidden(_handle, Pixels(_a.Bounds))) return null;
+        var area = Around_();
+        // On its way to another shape, the glass still takes up the one before; and it always goes a little past its goal.
+        var glass = _a.Bounds;
+        if (_b.W > 1) glass.Union(_b.Bounds);
+        if (Environment.TickCount64 - _shapedAt < 800) glass.Union(_formerGlass);
+        glass.Inflate(24, 24);
+        // Open, it blurs a little what is behind, whatever it is, so that its things can be told apart from it.
+        return (area, Pixels(glass), Native.Above(_handle, area).ToArray(), _scene?.Mark ?? 0, Math.Max(_open ? 14 : 2, Look.Blur));
+    }
+
+    public void See(Scene scene, Int32Rect area)
+    {
+        if (_handle == 0 || !OverWindows || area != Around_()) return;
+        var first = _scene is null;
+        _scene = scene;
+        if (scene.Image is not null && _hub.Settings.GlassOverWindows) _glass.Follow(scene.Image);
+        ShowBehind();
+        // A film behind must not keep turning the ink.
+        if (!first && Environment.TickCount64 - _inkedAt < 1200) return;
+        _inkedAt = Environment.TickCount64;
+        SetTone();
+    }
+
+    /// <summary>What is behind is not what it was: the next look draws it again even if it has not moved.</summary>
+    private void Forget()
+    {
+        if (_scene is not null) _scene = _scene with { Mark = 0 };
+        ShowBehind();
+        if (OverWindows) _desk.WatchWindows();
+    }
+
+    private void ShowBehind()
+    {
+        // Open and without looking at the windows, the wallpaper goes on behind its things.
+        _glass.SeeThrough(!OverWindows || Plain || _hub.Settings.GlassOverWindows && _scene is null, softly: _hub.Settings.GlassOverWindows);
+        Trust();
+    }
+
+    /// <summary>Whether windows of other programs lie behind the bar, which changes what its glass shows.</summary>
     public void LookBehind()
     {
         if (_handle == 0) return;
@@ -496,9 +558,15 @@ public sealed partial class DockWindow : Window
             over = Native.CoversWindows(_handle, Pixels(area));
         }
         if (over == _over) return;
-        _over = over;
-        _glass.OverDesktop(!over);
-        Trust();
+        (_over, _scene) = (over, null);
+        ShowBehind();
+        if (over) _desk.WatchWindows();
+        else
+        {
+            // Back to the wallpaper.
+            _dressed = null;
+            _ = DressAsync();
+        }
     }
 
     // ---- Geometry ----
@@ -536,7 +604,7 @@ public sealed partial class DockWindow : Window
 
     private void Arrange(bool animate)
     {
-        double s = S, round = _hub.Settings.Glass.Round / 100;
+        double s = S, round = Look.Round / 100;
         // With the room its shadow takes.
         var shown = _a.Bounds;
         if (_b.W > 1) shown.Union(_b.Bounds);
@@ -738,8 +806,8 @@ public sealed partial class DockWindow : Window
     private void SetTone()
     {
         if (_shot is null) return;
-        var look = _hub.Settings.Glass;
-        var behind = _shot.Behind(Covered());
+        var look = Look;
+        var behind = OverWindows && _scene is not null ? _scene.Bright : _shot.Behind(Covered());
         var tint = Images.Luminance(Desk.TintColor(look, _shot, behind > 0.6));
         // Judged by what the glass ends up looking like, not by the wallpaper alone.
         var light = behind * (1 - look.Tint / 100) + Math.Sqrt(tint) * look.Tint / 100;
@@ -755,7 +823,7 @@ public sealed partial class DockWindow : Window
 
     private void DressPage()
     {
-        if (_shot is not null) _page?.Wear(Desk.TintColor(_hub.Settings.Glass, _shot, light: false), _lit);
+        if (_shot is not null) _page?.Wear(Desk.TintColor(Look, _shot, light: false), _lit);
     }
 
     private async Task DressAsync()
@@ -773,9 +841,9 @@ public sealed partial class DockWindow : Window
             (_shot, _retake, _former, _takenAt) = (shot, false, false, DateTime.UtcNow);
             if (!_drifts) _desk.TidySoon();
         }
-        var look = _hub.Settings.Glass;
+        var look = Look;
         // Always a little soft: bent and split into colours, a sharp star would leave green and red specks.
-        var image = _dressed == _shot && _dressedBlur == look.Blur ? null : await Task.Run(() => _shot.Blurred(Math.Max(2, look.Blur)));
+        var image = OverWindows && _scene is not null && _hub.Settings.GlassOverWindows || _dressed == _shot && _dressedBlur == look.Blur ? null : await Task.Run(() => _shot.Blurred(Math.Max(2, look.Blur)));
         if (stamp != _dress) return;
         if (image is not null) (_dressed, _dressedBlur) = (_shot, look.Blur);
         SetTone();
@@ -960,6 +1028,7 @@ public sealed partial class DockWindow : Window
     private void ShowSection(string id)
     {
         if (_section == id && _open) return;
+        if (_open) Sounds.Play(Cue.Tab);
         StopWriting();
         // What was said belongs to the tab that is left.
         _message.Stop();
@@ -1251,6 +1320,7 @@ public sealed partial class DockWindow : Window
     private void Shift(int to)
     {
         if (_from < 0 || to == _to) return;
+        Sounds.Play(Cue.Tick);
         _to = to;
         foreach (var (i, tile) in _made)
         {
@@ -1335,6 +1405,7 @@ public sealed partial class DockWindow : Window
         if (_selected == index) return;
         Grow(_selected, 1);
         _selected = index;
+        if (index >= 0) Sounds.Play(Cue.Brush);
         Grow(index, _cell.Named ? 1.06 : 1.09);
         _message.Stop();
         Describe();
@@ -1399,11 +1470,22 @@ public sealed partial class DockWindow : Window
         if (lines != 0) ScrollTo(_first + lines);
     }
 
+    /// <summary>A line of tiles goes by: each one is heard, higher forwards than backwards and softer the faster they come.</summary>
+    private void Passed(int line)
+    {
+        var now = Environment.TickCount64;
+        Sounds.Play(Cue.Tick, Math.Clamp((now - _passedAt) / 160.0, 0.45, 1), line > _first ? 1.04 : 0.95);
+        _passedAt = now;
+    }
+
+    private long _passedAt;
+
     private void ScrollTo(int line)
     {
         line = Math.Clamp(line, 0, Math.Max(0, TotalLines - Shown));
         if (line == _first) return;
         if (Flows) { _flow.GoTo(line * LineStep); return; }
+        Passed(line);
         _first = line;
         Make(animate: false, 0);
         var to = -line * LineStep;
@@ -1433,6 +1515,7 @@ public sealed partial class DockWindow : Window
     private async Task OpenAsync(HubItem item)
     {
         Say(L.F($"Abriendo {item.Title}…"));
+        Sounds.Play(Cue.Launch, 0.7);
         // The shell can take its time with network paths and large programs.
         if (await Task.Run(() => ItemLauncher.Open(item)) is { } error) { Say(error); return; }
         await Task.Delay(700);
@@ -1519,14 +1602,20 @@ public sealed partial class DockWindow : Window
     private void SetOpen(bool open)
     {
         if (open == _open || !open && _pinned) return;
+        _formerGlass = _a.Bounds;
+        if (_b.W > 1) _formerGlass.Union(_b.Bounds);
+        _shapedAt = Environment.TickCount64;
         if (!open) StopWriting();
         _open = open;
         _bare = open && _pinned && !Attended;
         _selector.IsHitTestVisible = !_bare;
+        // A bar that was left open does not greet anyone when the program starts.
+        if (!_bare) Sounds.Play(!open ? Cue.Close : Animated ? Cue.Open : Cue.Tab);
         _after.Stop();
         if (open)
         {
             Order();
+            Forget();
             foreach (var e in new UIElement[] { _tray, _caption, _selector }) e.Visibility = Visibility.Visible;
             _first = 0;
             _tiles = [];
@@ -1548,6 +1637,7 @@ public sealed partial class DockWindow : Window
         else
         {
             Arrange(animate: true);
+            Forget();
             _after.Start();
         }
         Ui.Fade(_rest, open ? 0 : 1, open ? 120 : 240, open ? 0 : 130, Animated);
@@ -1580,7 +1670,7 @@ public sealed partial class DockWindow : Window
     {
         _ordering = true;
         var raised = _open && (!_pinned || Attended) || _carried || _desk.IsArranging || _desk.ShowingDesktop || Config.OnTop && !_desk.FullScreen;
-        Native.SetWindowPos(_handle, !raised ? Native.HWND_BOTTOM : _desk.Library != 0 ? _desk.Library : Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        Native.SetWindowPos(_handle, !raised ? Native.HWND_BOTTOM : _desk.Front != 0 ? _desk.Front : Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         _ordering = false;
     }
 

@@ -32,12 +32,14 @@ public sealed class Personalize : OptionsDialog
         _scroller.Margin = new Thickness(0, 18, -14, 0);
         DockPanel.SetDock(_tabs, Dock.Top);
         Body.Children.Add(new DockPanel { Children = { _tabs, _scroller } });
-        // On the side where it does not cover the bar being changed.
+        // On the side where it does not cover the bar being changed, or on the other if there it would be over more bars.
         var area = SystemParameters.WorkArea;
         var edge = Bound.Edge;
         if (edge is DockEdge.Bottom or DockEdge.Top) Left = Bound.Align == 2 ? area.Left + 40 : area.Right - Width - 40;
         else if (edge == DockEdge.Left) Left = area.Right - Width - 40;
         else Left = area.Left + 40;
+        var other = area.Left + area.Right - Width - Left;
+        if (desk.Taken(new Rect(other, Top, Width, Height)) < desk.Taken(new Rect(Left, Top, Width, Height))) Left = other;
         Build();
         _desk.Moved += Build;
         Closed += (_, _) => _desk.Moved -= Build;
@@ -88,18 +90,6 @@ public sealed class Personalize : OptionsDialog
     }
 
     // ---- Pieces ----
-
-    private void Range(string label, double value, double from, double to, string unit, Action<double> changed, string sign, double step = 1)
-    {
-        var shown = Ui.Words($"{value:0}{unit}", 14.5, "GlassSoft");
-        DockPanel.SetDock(shown, Dock.Right);
-        var drawing = Small(sign);
-        var slider = new Slider { Minimum = from, Maximum = to, Value = value, TickFrequency = step, IsSnapToTickEnabled = true, SmallChange = step, LargeChange = Math.Max(step, (to - from) / 10) };
-        AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, e) => { shown.Text = $"{e.NewValue:0}{unit}"; changed(e.NewValue); };
-        _content.Children.Add(new DockPanel { Margin = new Thickness(0, _content.Children.Count == 0 ? 0 : 16, 0, 3), Children = { drawing, shown, Ui.Words(label, 15, weight: FontWeights.Medium) } });
-        _content.Children.Add(slider);
-    }
 
     /// <summary>
     /// A small picture of the screen with every bar where it is now. Touching one chooses it. With <paramref name="spots"/>,
@@ -326,7 +316,7 @@ public sealed class Personalize : OptionsDialog
     {
         var look = _hub.Settings.Glass;
         Head(L.T("Estilo"), sign: Ui.DropIcon);
-        _content.Children.Add(Row([(L.T("Claro"), "claro"), (L.T("Prisma"), "prisma"), (L.T("Niebla"), "niebla"), (L.T("Humo"), "humo"), (L.T("Sólido"), "solido")], look.Style, v => Change(s => s.Glass.Apply(v), rebuild: true), L.T("Estilo"), 13.5));
+        _content.Children.Add(Row([(L.T("Cristalino"), "claro"), (L.T("Prisma"), "prisma"), (L.T("Niebla"), "niebla"), (L.T("Humo"), "humo"), (L.T("Sólido"), "solido")], look.Style, v => Change(s => s.Glass.Apply(v), rebuild: true), L.T("Estilo"), 13.5));
         var about = Ui.Words(look.Style switch
         {
             "claro" => L.T("Vidrio limpio: se ve tu fondo tal cual, también si se mueve, y el borde lo curva."),
@@ -337,10 +327,25 @@ public sealed class Personalize : OptionsDialog
         }, 13.5, "GlassSoft");
         about.Margin = new Thickness(2, 8, 0, 0);
         _content.Children.Add(about);
-        Range(L.T("Transparencia"), 100 - look.Tint, 0, 100, " %", v => Change(s => s.Glass.Tint = 100 - v), Ui.SeeIcon);
+        if (_hub.Settings.Docks.Any(d => d.OnTop))
+        {
+            var fog = Ui.Words(L.T("Los hubs siempre visibles usan Niebla en lugar de un vidrio transparente, para que se lean sobre tus ventanas."), 13.5, "GlassSoft");
+            var front = new DockPanel { Margin = new Thickness(2, 8, 0, 0), Children = { Small(Ui.FrontIcon), fog }, Visibility = look.TooClear ? Visibility.Visible : Visibility.Collapsed };
+            _content.Children.Add(front);
+        }
+        // Only worth saying where it happens: with a still wallpaper it costs nothing.
+        var cost = new DockPanel { Margin = new Thickness(2, 8, 0, 0), Children = { Small(Ui.ChipIcon), Ui.Words(L.T("Con tu fondo animado, el borde se mueve con él y usa algo más de procesador. Niebla, Humo y Sólido casi no gastan."), 13.5, "GlassSoft") } };
+        void ShowCost() => cost.Visibility = _hub.Settings.Glass.Follows && Wallpaper.Source() != 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowCost();
+        _content.Children.Add(cost);
+        _content.Children.Add(Toggle(L.T("Vidrio vivo sobre tus ventanas"), _hub.Settings.GlassOverWindows, v => Change(s => s.GlassOverWindows = v)));
+        var windows = Ui.Words(L.T("Encima de otro programa, el vidrio lo curva y lo desenfoca al momento. Usa algo de procesador solo mientras está encima; si lo apagas, ahí muestra tu fondo de pantalla."), 13.5, "GlassSoft");
+        windows.Margin = new Thickness(2, 0, 0, 0);
+        _content.Children.Add(windows);
+        Range(L.T("Transparencia"), 100 - look.Tint, 0, 100, " %", v => { Change(s => s.Glass.Tint = 100 - v); ShowCost(); }, Ui.SeeIcon);
         Range(L.T("Brillo"), look.Bright, 0, 100, " %", v => Change(s => s.Glass.Bright = v), Ui.SunIcon);
-        Range(L.T("Desenfoque"), look.Blur, 0, 40, " px", v => Change(s => s.Glass.Blur = v), Ui.BlurIcon);
-        Range(L.T("Curvatura del borde"), look.Refraction, 0, 100, " %", v => Change(s => s.Glass.Refraction = v), Ui.BendIcon);
+        Range(L.T("Desenfoque"), look.Blur, 0, 40, " px", v => { Change(s => s.Glass.Blur = v); ShowCost(); }, Ui.BlurIcon);
+        Range(L.T("Curvatura del borde"), look.Refraction, 0, 100, " %", v => { Change(s => s.Glass.Refraction = v); ShowCost(); }, Ui.BendIcon);
         Range(L.T("Arcoíris del borde"), look.Prism, 0, 100, " %", v => Change(s => s.Glass.Prism = v), Ui.PrismIcon);
         Range(L.T("Luz del borde"), look.Rim, 0, 120, " %", v => Change(s => s.Glass.Rim = v), Ui.RimIcon);
         Range(L.T("Sombra"), look.Shadow, 0, 100, " %", v => Change(s => s.Glass.Shadow = v), Ui.ShadeIcon);

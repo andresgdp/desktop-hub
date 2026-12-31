@@ -158,10 +158,14 @@ public sealed class Glass : FrameworkElement
         if (still && Animations) Run(); else Draw();
     }
 
-    /// <summary>With another program behind, the pane shows the still of the wallpaper instead of that program.</summary>
-    public void OverDesktop(bool yes)
+    /// <summary>Whether the middle of a clear pane shows the screen itself, or the picture that the glass has.</summary>
+    /// <param name="softly">Both show the same thing, one of them blurred.</param>
+    public void SeeThrough(bool yes, bool softly)
     {
-        _goal[Live] = _now[Live] = yes ? 100 : 0;
+        if (_goal[Live] == (yes ? 100 : 0)) return;
+        _goal[Live] = yes ? 100 : 0;
+        if (softly && Animations) { Run(); return; }
+        _now[Live] = _goal[Live];
         _speed[Live] = 0;
         Draw();
     }
@@ -231,7 +235,7 @@ public sealed class Glass : FrameworkElement
         _effect.SetValue(GlassEffect.LookProperty, new Point4D(Math.Max(0, _now[4]), Math.Max(0, _now[9]), _refraction, _rim));
         var trust = Math.Clamp(_now[Trust] / 100, 0, 1);
         _effect.SetValue(GlassEffect.MatterProperty, new Point4D(_matter.X, _matter.Y, _matter.Z, trust));
-        _effect.SetValue(GlassEffect.LightProperty, new Point4D(_light.X, _light.Y, _light.Z, _clear * _now[Live] / 100));
+        _effect.SetValue(GlassEffect.LightProperty, new Point4D(_light.X, _light.Y, _light.Z, _clear * Math.Clamp(_now[Live] / 100, 0, 1)));
         _effect.SetValue(GlassEffect.PointerProperty, new Point4D(_now[10], _now[11], Math.Max(0, _now[12]) / 100, 0));
     }
 }

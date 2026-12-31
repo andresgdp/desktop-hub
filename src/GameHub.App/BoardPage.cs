@@ -303,6 +303,7 @@ public sealed class BoardPage : BarPage
     private void AddCard(CardKind kind)
     {
         Use(Tool.Move);
+        Sounds.Play(Cue.Note);
         // In the first hole in view where it fits, as wide as the hole; with none left, below everything.
         var tall = kind == CardKind.Key ? 128 : 96.0;
         var others = Others(null);
@@ -368,6 +369,7 @@ public sealed class BoardPage : BarPage
 
     private void Guide(double? x, double? y)
     {
+        if (x is not null && _lineX.Visibility != Visibility.Visible || y is not null && _lineY.Visibility != Visibility.Visible) Sounds.Play(Cue.Snap, 0.5, 1.12);
         (_lineX.Visibility, _lineY.Visibility) = (x is null ? Visibility.Hidden : Visibility.Visible, y is null ? Visibility.Hidden : Visibility.Visible);
         if (x is { } left) _lineX.Margin = new Thickness(left, 0, 0, 0);
         if (y is { } top) _lineY.Margin = new Thickness(0, top, 0, 0);

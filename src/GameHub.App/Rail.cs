@@ -169,6 +169,7 @@ public sealed class Rail : Canvas
         SelectedIndex = index;
         Arrange(animate: true);
         Scrolled?.Invoke();
+        Sounds.Play(Cue.Tick, 0.9, by > 0 ? 1.04 : 0.95);
         if (changed) SelectionChanged?.Invoke(_tiles[index].Game);
     }
 
@@ -177,6 +178,7 @@ public sealed class Rail : Canvas
     public void Select(int index)
     {
         if (index == SelectedIndex || index < 0 || index >= _tiles.Count) return;
+        Sounds.Play(Cue.Tick, 0.8, index > SelectedIndex ? 1.04 : 0.95);
         SelectedIndex = index;
         Arrange(animate: true);
         SelectionChanged?.Invoke(_tiles[index].Game);

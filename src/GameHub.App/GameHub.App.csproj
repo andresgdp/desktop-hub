@@ -6,14 +6,19 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>GameHub.App</RootNamespace>
     <AssemblyName>Desklean</AssemblyName>
+    <Product>Desklean</Product>
+    <Authors>andresgdp</Authors>
+    <Copyright>© 2026 andresgdp. CC BY-NC-ND 4.0: no commercial use, no modified versions.</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Glass.ps" />
     <Resource Include="Fonts\*.ttf" />
+    <Resource Include="Sounds\*.wav" />
     <Resource Include="Hub.ico" />
     <ProjectReference Include="..\GameHub.Core\GameHub.Core.csproj" />
   </ItemGroup>

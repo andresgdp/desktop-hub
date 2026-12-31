@@ -236,7 +236,6 @@
   "No se pudo conectar. Inténtalo de nuevo.": "无法连接，请重试。",
   "No apareció esa ciudad. Revisa cómo está escrita.": "没有找到该城市，请检查拼写。",
   "Estilo": "样式",
-  "Claro": "清透",
   "Prisma": "棱镜",
   "Niebla": "雾",
   "Humo": "烟熏",
@@ -575,5 +574,18 @@
   "Tamaño de los elementos": "项目大小",
   "Ancho": "宽度",
   "Alto": "高度",
-  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "要固定某个标签，请使用已打开栏上的图钉。"
+  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "要固定某个标签，请使用已打开栏上的图钉。",
+  "Cristalino": "水晶",
+  "Con tu fondo animado, el borde se mueve con él y usa algo más de procesador. Niebla, Humo y Sólido casi no gastan.": "使用动态壁纸时，边缘会随之变化，处理器占用略高。雾、烟熏和纯色几乎不占用。",
+  "Sonidos": "声音",
+  "Clics y gotas que acompañan cada movimiento.": "伴随每个动作的点击声与水滴声。",
+  "Efectos de sonido": "音效",
+  "También al pasar por los elementos": "经过项目时也播放",
+  "Volumen": "音量",
+  "Hecho por {0}, en GitHub": "由 {0} 制作（GitHub）",
+  "Hecho por": "制作",
+  "Si te gusta, dale una estrella en GitHub": "喜欢的话，在 GitHub 上点颗星吧",
+  "Vidrio vivo sobre tus ventanas": "窗口上的实时玻璃",
+  "Los hubs siempre visibles usan Niebla en lugar de un vidrio transparente, para que se lean sobre tus ventanas.": "始终可见的 Hub 使用雾而非透明玻璃，以便在窗口上方清晰可读。",
+  "Encima de otro programa, el vidrio lo curva y lo desenfoca al momento. Usa algo de procesador solo mientras está encima; si lo apagas, ahí muestra tu fondo de pantalla.": "位于其他程序上方时，玻璃会实时弯曲并模糊其画面。仅在重叠时占用少量处理器；关闭后，该处显示您的壁纸。"
 }

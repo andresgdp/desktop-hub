@@ -115,7 +115,7 @@ public sealed partial class DockWindow
         do
         {
             var engine = _drifts && Clear ? Wallpaper.Source() : 0;
-            if (await WallSheet.TakeAsync(engine, _hub.Settings.Glass.Blur) is { } sheet && _carried)
+            if (await WallSheet.TakeAsync(engine, Look.Blur) is { } sheet && _carried)
             {
                 _wall = sheet;
                 _glass.Follow(sheet.Behind(Around_()));
@@ -140,8 +140,11 @@ public sealed partial class DockWindow
             if (Native.EscapePressed()) { LetGo(back: true); return; }
             var p = Pointer;
             var at = p - _grab;
+            var before = (_column, _row);
             (_aim.X, _column) = Layout.Snap(at.X, size.Width, area.Left, area.Right, Config.Gap, Magnets.Reach);
             (_aim.Y, _row) = Layout.Snap(at.Y, size.Height, area.Top, area.Bottom, Config.Gap, Magnets.Reach);
+            // The place catches it.
+            if (_column is not null && _column != before._column || _row is not null && _row != before._row) Sounds.Play(Cue.Snap);
             LookForHub(p, time);
         }
         // Held by a place it swings into it; loose, it follows the hand.
@@ -185,6 +188,7 @@ public sealed partial class DockWindow
     {
         (_letGo, _called, _letGoAt) = (true, back, _carryClock.Elapsed.TotalSeconds);
         Mouse.OverrideCursor = null;
+        Sounds.Play(back ? Cue.Undo : Cue.Drop);
         if (back) (_aim, _onto) = (_home + new Vector(_a.X, _a.Y), null);
         // Over another hub without having waited for it, it is only passing.
         if (_tag is null) _onto = null;
@@ -276,6 +280,7 @@ public sealed partial class DockWindow
         var at = Pointer;
         if (dropped)
         {
+            if (onto is not null ? !last || onto == this : leaves) Sounds.Play(Cue.Drop);
             if (onto == this) Reorder(section, at);
             else if (onto is not null && last) { }
             else if (onto is not null) { var name = section.Name; _hub.EditLayout(s => Layout.Join(s, section.Id, onto._id)); onto.Say(L.F($"«{name}» ahora está aquí")); }

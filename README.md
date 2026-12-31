@@ -52,9 +52,11 @@ En el tablero, `Ctrl+Z` deshace y `Ctrl+Mayús+Z` (o `Ctrl+Y`) rehace trazos, ta
 
 Mientras escribes, la barra no se cierra hasta pulsar `Esc` o hacer clic en otro sitio. Al eliminar un tablero o una lista sí se borra su contenido.
 
-En **Personalizar** se cambian el lugar (12 posiciones en un mapa con todas las barras, o cualquier otro arrastrando), el tamaño y la forma; los widgets (hora en quince estilos, fecha, clima, luna, saludo, música y memoria); el cristal (cinco estilos: claro, prisma, niebla, humo y sólido; transparencia, brillo, desenfoque, curvatura, arcoíris, luz, sombra, redondez, movimiento y color), y las pestañas, con nombre, icono o ambos. Cualquier pestaña puede tener su propia barra, que en reposo muestra su icono, su nombre, los dos o nada.
+En **Personalizar** se cambian el lugar (12 posiciones en un mapa con todas las barras, o cualquier otro arrastrando), el tamaño y la forma; los widgets (hora en quince estilos, fecha, clima, luna, saludo, música y memoria); el cristal (cinco estilos: cristalino, prisma, niebla, humo y sólido; transparencia, brillo, desenfoque, curvatura, arcoíris, luz, sombra, redondez, movimiento y color), y las pestañas, con nombre, icono o ambos. Cualquier pestaña puede tener su propia barra, que en reposo muestra su icono, su nombre, los dos o nada.
 
 En la barra de juegos, las carátulas se deslizan con peso y crecen junto al cursor, con la rueda, al moverlo o al abrirse el hub. Se apaga en Configuración.
+
+Abrir, mover, fijar o terminar algo suena: clics y gotas afinados entre sí y ajustados al tiempo de cada animación. En Configuración se apagan, se cambia el volumen o se quitan solo al pasar el cursor.
 
 El idioma se elige en Configuración: español, inglés, portugués, francés, alemán, italiano, chino o japonés, o el de Windows. Las pestañas que nombró el hub cambian con él; las que nombraste tú se quedan igual.
 
@@ -62,7 +64,7 @@ En la biblioteca de juegos: flechas, rueda o cruceta para moverse; `Enter` o A p
 
 ## Recursos
 
-El centro del cristal claro es transparente de verdad: se ve el fondo tal cual, aunque se mueva. El borde curva una imagen fija del fondo y solo se dibuja mientras algo se mueve. En reposo no hay animaciones: un aviso por minuto para el reloj y una comprobación ligera de qué hay en primer plano. Cuando cambia el fondo, Wallpaper Engine lo anuncia y el cristal muestra solo el escritorio en vivo hasta tener la imagen nueva. Sobre la ventana de otro programa, el cristal sigue mostrando el fondo. Con un fondo animado, la imagen se renueva al acercar el cursor o cada tres minutos. Una vez por minuto se compara con el fondo real; donde el fondo cambia mucho detrás de una barra, el borde deja de usar la imagen y se queda transparente en vivo, para que no aparezca un anillo oscuro. Con la barra abierta, en cambio, la imagen se renueva cada segundo, salvo que otra ventana la tape. Si el fondo se mueve y el cristal es transparente y curvo, el borde lo sigue diez veces por segundo, solo en las barras a la vista; con humo, sólido, niebla o cristales opacos no se hace.
+El centro del estilo cristalino es transparente de verdad: se ve el fondo tal cual, aunque se mueva. El borde curva una imagen fija del fondo y solo se dibuja mientras algo se mueve. En reposo no hay animaciones: un aviso por minuto para el reloj y una comprobación ligera de qué hay en primer plano. Cuando cambia el fondo, Wallpaper Engine lo anuncia y el cristal muestra solo el escritorio en vivo hasta tener la imagen nueva. Sobre la ventana de otro programa, el cristal la curva y la desenfoca en vivo: captura solo el trozo que tapa, quince veces por segundo si se mueve y dos si está quieta, y nada cuando no hay ventanas detrás. Se apaga en **Personalizar → Cristal**; entonces muestra ahí el fondo de pantalla, sin coste. Un hub siempre visible usa Niebla en lugar de un cristal transparente, para que se lea sobre cualquier ventana. Con un fondo animado, la imagen se renueva al acercar el cursor o cada tres minutos. Una vez por minuto se compara con el fondo real; donde el fondo cambia mucho detrás de una barra, el borde deja de usar la imagen y se queda transparente en vivo, para que no aparezca un anillo oscuro. Con la barra abierta, en cambio, la imagen se renueva cada segundo, salvo que otra ventana la tape. Si el fondo se mueve y el cristal es transparente y curvo, el borde lo sigue diez veces por segundo, solo en las barras a la vista; con humo, sólido, niebla o cristales opacos no se hace.
 
 ## Estructura
 
@@ -72,13 +74,14 @@ El centro del cristal claro es transparente de verdad: se ve el fondo tal cual, 
   - `Desk` reúne las barras, los atajos y el orden entre ventanas; `DockWindow` es una barra.
   - `Cover` tapa el instante en que una barra cambia de tamaño, para que no aparezca en otro sitio.
   - `Carry` mueve las barras y separa las pestañas; `Magnets` dibuja la línea de luz que marca dónde encajan; `Flow` da peso a las carátulas.
-  - `Glass` y `Glass.hlsl` dibujan el cristal; `Wallpaper` captura el fondo, también el de Wallpaper Engine.
+  - `Glass` y `Glass.hlsl` dibujan el cristal; `Wallpaper` captura el fondo, también el de Wallpaper Engine, y `Backdrop`, las ventanas que hay detrás de una barra.
+  - `Sounds` reproduce los efectos de sonido; `CueGate`, en Core, decide cuáles se oyen para que no se amontonen.
   - `Personalize`, `CoverPicker` y `Menus` son la edición; `Widgets`, lo que se ve en reposo.
   - `BarPage` es la base de las pestañas para escribir: `BoardPage` (tablero) y `TasksPage` (tareas).
   - `WelcomeGuide` es la guía de inicio.
   - `StageWindow` es la biblioteca de juegos, un panel del mismo cristal.
 - `tests/GameHub.Tests`: pruebas. `RealMachineSmoke` lista lo que se detecta en este PC, sin modificar nada.
-- `tools`: compilar el shader (`compile-shader.py`) y dibujar el icono (`make-icon.py`).
+- `tools`: compilar el shader (`compile-shader.py`), dibujar el icono (`make-icon.py`) y crear los sonidos (`make-sounds.py`), que son sintetizados, sin grabaciones de terceros.
 - `design`: bocetos. Sus imágenes no están en el repositorio.
 
 Para añadir una plataforma, implementa `IGameDetector` y regístrala en `LibraryScanner`.
@@ -113,4 +116,8 @@ Las fuentes Albert Sans, Doto e Instrument Serif se distribuyen con licencia SIL
 
 ## Licencia
 
-[CC BY-NC-ND 4.0](LICENSE). Puedes usar y compartir Desklean gratis citando su autoría, pero no con fines comerciales ni distribuir versiones modificadas.
+© 2026 [andresgdp](https://github.com/andresgdp). El uso es libre; los derechos de autor se conservan. Licencia [CC BY-NC-ND 4.0](LICENSE):
+
+- **Sí**: usar Desklean gratis y compartirlo tal cual, citando su autoría.
+- **No**: venderlo ni usarlo con fines comerciales.
+- **No**: distribuir versiones modificadas ni obras derivadas, del código, el diseño o los sonidos.

@@ -236,7 +236,6 @@
   "No se pudo conectar. Inténtalo de nuevo.": "Connexion impossible. Réessayez.",
   "No apareció esa ciudad. Revisa cómo está escrita.": "Cette ville est introuvable. Vérifiez l'orthographe.",
   "Estilo": "Style",
-  "Claro": "Clair",
   "Prisma": "Prisme",
   "Niebla": "Brume",
   "Humo": "Fumée",
@@ -575,5 +574,18 @@
   "Tamaño de los elementos": "Taille des éléments",
   "Ancho": "Largeur",
   "Alto": "Hauteur",
-  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "Pour épingler un onglet précis, utilisez la punaise de la barre ouverte."
+  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "Pour épingler un onglet précis, utilisez la punaise de la barre ouverte.",
+  "Cristalino": "Cristal",
+  "Con tu fondo animado, el borde se mueve con él y usa algo más de procesador. Niebla, Humo y Sólido casi no gastan.": "Avec votre fond animé, le bord bouge avec lui et utilise un peu plus le processeur. Brume, Fumée et Uni ne consomment presque rien.",
+  "Sonidos": "Sons",
+  "Clics y gotas que acompañan cada movimiento.": "Des clics et des gouttes qui accompagnent chaque mouvement.",
+  "Efectos de sonido": "Effets sonores",
+  "También al pasar por los elementos": "Aussi au survol des éléments",
+  "Volumen": "Volume",
+  "Hecho por {0}, en GitHub": "Fait par {0}, sur GitHub",
+  "Hecho por": "Fait par",
+  "Si te gusta, dale una estrella en GitHub": "Si ça vous plaît, donnez-lui une étoile sur GitHub",
+  "Vidrio vivo sobre tus ventanas": "Verre vivant sur vos fenêtres",
+  "Los hubs siempre visibles usan Niebla en lugar de un vidrio transparente, para que se lean sobre tus ventanas.": "Les hubs toujours visibles utilisent Brume au lieu d'un verre transparent, pour rester lisibles sur vos fenêtres.",
+  "Encima de otro programa, el vidrio lo curva y lo desenfoca al momento. Usa algo de procesador solo mientras está encima; si lo apagas, ahí muestra tu fondo de pantalla.": "Au-dessus d'un autre programme, le verre le courbe et le floute en direct. Il n'utilise un peu le processeur que pendant ce temps ; désactivé, il y montre votre fond d'écran."
 }

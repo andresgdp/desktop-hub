@@ -50,7 +50,6 @@ public static class Ui
     public const string CloudIcon = "M7,18 A4,4 0 0 1 7,10 A5.5,5.5 0 0 1 17.4,9 A4.5,4.5 0 0 1 17.5,18 Z";
     public const string MoonIcon = "M20,14.2 A8.5,8.5 0 1 1 9.8,4 A6.8,6.8 0 0 0 20,14.2 Z";
     public const string GreetIcon = "M6,5 H18 A2.5,2.5 0 0 1 20.5,7.5 V13.5 A2.5,2.5 0 0 1 18,16 H11 L7,19.5 V16 H6 A2.5,2.5 0 0 1 3.5,13.5 V7.5 A2.5,2.5 0 0 1 6,5 Z M8,10.5 H16";
-    public const string ChipIcon = "M7,7 H17 V17 H7 Z M10,4 V7 M14,4 V7 M10,17 V20 M14,17 V20 M4,10 H7 M4,14 H7 M17,10 H20 M17,14 H20";
     public const string RepeatIcon = "M5,11 A7,7 0 0 1 17.5,7.5 L19.5,9.5 M19.5,5 V9.5 H15 M19,13 A7,7 0 0 1 6.5,16.5 L4.5,14.5 M4.5,19 V14.5 H9";
     public const string SunIcon = "M16.5,12 A4.5,4.5 0 1 1 7.5,12 A4.5,4.5 0 1 1 16.5,12 M12,2.5 V4 M12,20 V21.5 M2.5,12 H4 M20,12 H21.5 M5.3,5.3 L6.3,6.3 M17.7,17.7 L18.7,18.7 M5.3,18.7 L6.3,17.7 M17.7,6.3 L18.7,5.3";
     public const string BlurIcon = "M6,6 V6.05 M12,6 V6.05 M18,6 V6.05 M6,12 V12.05 M18,12 V12.05 M6,18 V18.05 M12,18 V18.05 M18,18 V18.05 M14,12 A2,2 0 1 1 10,12 A2,2 0 1 1 14,12";
@@ -59,6 +58,8 @@ public static class Ui
     public const string RimIcon = "M19.5,12 A7.5,7.5 0 1 1 4.5,12 A7.5,7.5 0 1 1 19.5,12 M8,12 A4,4 0 0 1 12,8";
     public const string ShadeIcon = "M16,5 A6,6 0 1 1 6,11 A6,6 0 0 1 16,5 M8.5,20 H19 M19,11 C19,15 16,17.5 12.5,17.5";
     public const string RoundIcon = "M5,19.5 V13 A8,8 0 0 1 13,5 H19.5";
+    public const string SoundIcon = "M4,9.5 H7.5 L12,5.5 V18.5 L7.5,14.5 H4 Z M15.2,9 C16.6,10.6 16.6,13.4 15.2,15 M17.8,6.5 C20.6,9.6 20.6,14.4 17.8,17.5";
+    public const string ChipIcon = "M7,7 H17 V17 H7 Z M10,10 H14 V14 H10 Z M9.5,3.5 V7 M14.5,3.5 V7 M9.5,17 V20.5 M14.5,17 V20.5 M3.5,9.5 H7 M3.5,14.5 H7 M17,9.5 H20.5 M17,14.5 H20.5";
     public const string FlowIcon = "M3,9 C6,5.5 9,5.5 12,9 C15,12.5 18,12.5 21,9 M3,15.5 C6,12 9,12 12,15.5 C15,19 18,19 21,15.5";
     public const string PaletteIcon = "M12,4 C7,4 3.8,7.6 3.8,12 C3.8,16.6 7.4,20 11.6,20 C13.4,20 13.8,18.8 13.2,17.6 C12.5,16.2 13.4,14.8 15,14.8 H17.2 C19.2,14.8 20.2,13.4 20.2,11.6 C20.2,7.2 16.6,4 12,4 Z M8,11.5 V11.55 M11,8 V8.05 M15.5,8.8 V8.85";
     public const string OpenIcon = "M5,14.5 V17 A2,2 0 0 0 7,19 H17 A2,2 0 0 0 19,17 V14.5 M8,9 L12,5 L16,9 M12,5 V14.5";
@@ -221,9 +222,21 @@ public abstract class GlassDialog : Window
         var content = new DockPanel { Margin = new Thickness(26, 22, 26, 22), Children = { header, Body } };
         Content = new Grid { Children = { _glass, new Grid { Margin = new Thickness(Pad), Background = Ui.Brush(Color.FromArgb(1, 0, 0, 0)), Children = { content } } } };
         KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) Close(); };
+        Activated += (_, _) => Lead(true);
+        Deactivated += (_, _) => Lead(false);
         desk.Hub.SettingsChanged += Restyle;
         desk.WallpaperChanged += Restyle;
-        Closed += (_, _) => { desk.Hub.SettingsChanged -= Restyle; desk.WallpaperChanged -= Restyle; desk.TidySoon(); };
+        Closed += (_, _) => { desk.Raise(_handle, false); desk.Hub.SettingsChanged -= Restyle; desk.WallpaperChanged -= Restyle; desk.TidySoon(); };
+    }
+
+    private nint _handle;
+
+    /// <summary>In front of the bars, also of those that are always on top, while it is the one in use.</summary>
+    private void Lead(bool yes)
+    {
+        // On its way out it no longer has a handle, but the bars remember the one it had.
+        if (new WindowInteropHelper(this).Handle is var own && own != 0) (_handle, Topmost) = (own, yes);
+        _desk.Raise(_handle, yes);
     }
 
     private void Restyle() => _ = DressAsync();
@@ -233,8 +246,9 @@ public abstract class GlassDialog : Window
     {
         await DressAsync();
         Show();
+        Lead(true);
         Activate();
-        Native.SetForegroundWindow(new WindowInteropHelper(this).Handle);
+        Native.SetForegroundWindow(_handle);
         if (!_desk.Hub.Settings.Animations) return;
         Opacity = 0;
         Ui.Fade(this, 1, 220, 0, true);

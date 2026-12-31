@@ -34,7 +34,8 @@ public partial class App : Application
 
         _hub = new Hub(new HubStore(HubStore.DefaultFolder));
         if (HubStore.OwnFolder is null) Hub.RenameStartup();
-        _hub.Launched += CloseStage;
+        Sounds.Follow(_hub);
+        _hub.Launched += () => { Sounds.Play(Cue.Launch); CloseStage(); };
         _desk = new Desk(_hub);
         _desk.LibraryRequested += OpenStage;
         _desk.Start();

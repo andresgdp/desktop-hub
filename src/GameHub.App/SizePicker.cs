@@ -65,6 +65,7 @@ public sealed class SizePicker : Button
         if ((columns, rows) == (_columns, _rows)) return;
         (_columns, _rows) = (columns, rows);
         Paint(columns, rows);
+        Sounds.Play(Cue.Tick);
         _chosen(columns, rows);
     }
 

@@ -236,7 +236,6 @@
   "No se pudo conectar. Inténtalo de nuevo.": "Connessione non riuscita. Riprova.",
   "No apareció esa ciudad. Revisa cómo está escrita.": "Questa città non è apparsa. Controlla come è scritta.",
   "Estilo": "Stile",
-  "Claro": "Chiaro",
   "Prisma": "Prisma",
   "Niebla": "Nebbia",
   "Humo": "Fumo",
@@ -575,5 +574,18 @@
   "Tamaño de los elementos": "Dimensione degli elementi",
   "Ancho": "Larghezza",
   "Alto": "Altezza",
-  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "Per fissare una scheda precisa, usa la puntina della barra aperta."
+  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "Per fissare una scheda precisa, usa la puntina della barra aperta.",
+  "Cristalino": "Cristallo",
+  "Con tu fondo animado, el borde se mueve con él y usa algo más de procesador. Niebla, Humo y Sólido casi no gastan.": "Con il tuo sfondo animato, il bordo si muove con esso e usa un po' più di processore. Nebbia, Fumo e Pieno non consumano quasi nulla.",
+  "Sonidos": "Suoni",
+  "Clics y gotas que acompañan cada movimiento.": "Clic e gocce che accompagnano ogni movimento.",
+  "Efectos de sonido": "Effetti sonori",
+  "También al pasar por los elementos": "Anche passando sugli elementi",
+  "Volumen": "Volume",
+  "Hecho por {0}, en GitHub": "Fatto da {0}, su GitHub",
+  "Hecho por": "Fatto da",
+  "Si te gusta, dale una estrella en GitHub": "Se ti piace, metti una stella su GitHub",
+  "Vidrio vivo sobre tus ventanas": "Vetro vivo sulle tue finestre",
+  "Los hubs siempre visibles usan Niebla en lugar de un vidrio transparente, para que se lean sobre tus ventanas.": "Gli hub sempre visibili usano Nebbia invece del vetro trasparente, per restare leggibili sulle tue finestre.",
+  "Encima de otro programa, el vidrio lo curva y lo desenfoca al momento. Usa algo de procesador solo mientras está encima; si lo apagas, ahí muestra tu fondo de pantalla.": "Sopra un altro programma, il vetro lo curva e lo sfoca dal vivo. Usa un po' di processore solo mentre è lì sopra; se lo spegni, lì mostra il tuo sfondo."
 }

@@ -107,6 +107,7 @@ public partial class StageWindow : Window
         // Never shown before its glass is ready.
         await DressAsync();
         if (_closing) return;
+        Sounds.Play(Cue.Stage);
         Top = _hub.Settings.Animations ? bottom ? area.Bottom - 1 : area.Top - Height + 1 : rest;
         Show();
         Activate();
@@ -121,6 +122,7 @@ public partial class StageWindow : Window
     {
         if (_closing) return;
         _closing = true;
+        Sounds.Play(Cue.Unstage);
         _pad.Dispose();
         if (!_hub.Settings.Animations) { Close(); return; }
         var area = SystemParameters.WorkArea;

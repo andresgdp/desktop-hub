@@ -116,7 +116,7 @@ public static class Widgets
 {
     public static readonly FontFamily Sans = new(new Uri("pack://application:,,,/Desklean;component/"), "./Fonts/#Albert Sans");
     public static readonly FontFamily Serif = new(new Uri("pack://application:,,,/Desklean;component/"), "./Fonts/#Instrument Serif");
-    private static readonly FontFamily Dots = new(new Uri("pack://application:,,,/Desklean;component/"), "./Fonts/#Doto");
+    public static readonly FontFamily Dots = new(new Uri("pack://application:,,,/Desklean;component/"), "./Fonts/#Doto");
 
     public static readonly (WidgetKind Kind, string Name, string Sign)[] All =
     [

@@ -23,6 +23,14 @@ public sealed class HubSettings
     public ClockConfig Clock { get; set; } = new();
     /// <summary>The covers of the games move with weight and grow under the pointer.</summary>
     public bool Flow { get; set; } = true;
+    /// <summary>Over the windows of other programs, the glass bends and blurs them live. Without it, a bar at rest is simply see-through there.</summary>
+    public bool GlassOverWindows { get; set; } = true;
+    /// <summary>Opening, moving and finishing things is heard.</summary>
+    public bool Sounds { get; set; } = true;
+    /// <summary>0 to 100.</summary>
+    public double SoundLevel { get; set; } = 50;
+    /// <summary>A brush when the pointer goes over the tiles.</summary>
+    public bool HoverSounds { get; set; } = true;
     /// <summary>All the bars keep the same distance to the edge of the screen.</summary>
     public bool SameGap { get; set; } = true;
     public WeatherConfig Weather { get; set; } = new();

@@ -96,6 +96,25 @@ public sealed class GlassConfig
     public GlassColor Color { get; set; }
     public string Custom { get; set; } = "#7FA7D9";
 
+    /// <summary>
+    /// The edge bends what moves behind it, which has to be drawn again and again when the wallpaper is animated. With
+    /// frost, little curve or much colour it would not be seen, and it costs nothing.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Follows => this is { Blur: < 6, Tint: < 40, Refraction: >= 10 };
+
+    /// <summary>What lies behind is seen sharp through it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool TooClear => this is { Blur: < 6, Tint: < 70 };
+
+    /// <summary>The same glass turned into fog. It keeps its colour, its shape and its movement.</summary>
+    public GlassConfig Foggy()
+    {
+        var tint = Tint;
+        var fog = (GlassConfig)MemberwiseClone();
+        fog.Apply("niebla");
+        fog.Tint = tint;
+        return fog;
+    }
+
     /// <summary>Uses a colour of the user's own, with enough of it to be seen.</summary>
     public void Dye(string? hex = null)
     {

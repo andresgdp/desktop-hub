@@ -236,7 +236,6 @@
   "No se pudo conectar. Inténtalo de nuevo.": "Keine Verbindung. Versuche es noch einmal.",
   "No apareció esa ciudad. Revisa cómo está escrita.": "Diese Stadt wurde nicht gefunden. Prüfe die Schreibweise.",
   "Estilo": "Stil",
-  "Claro": "Klar",
   "Prisma": "Prisma",
   "Niebla": "Nebel",
   "Humo": "Rauch",
@@ -575,5 +574,18 @@
   "Tamaño de los elementos": "Größe der Elemente",
   "Ancho": "Breite",
   "Alto": "Höhe",
-  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "Um einen bestimmten Tab anzuheften, nutze die Reißzwecke in der offenen Leiste."
+  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "Um einen bestimmten Tab anzuheften, nutze die Reißzwecke in der offenen Leiste.",
+  "Cristalino": "Kristall",
+  "Con tu fondo animado, el borde se mueve con él y usa algo más de procesador. Niebla, Humo y Sólido casi no gastan.": "Mit deinem bewegten Hintergrund bewegt sich der Rand mit und braucht etwas mehr Prozessorleistung. Nebel, Rauch und Massiv brauchen fast keine.",
+  "Sonidos": "Töne",
+  "Clics y gotas que acompañan cada movimiento.": "Klicks und Tropfen, die jede Bewegung begleiten.",
+  "Efectos de sonido": "Soundeffekte",
+  "También al pasar por los elementos": "Auch beim Überfahren der Elemente",
+  "Volumen": "Lautstärke",
+  "Hecho por {0}, en GitHub": "Gemacht von {0}, auf GitHub",
+  "Hecho por": "Gemacht von",
+  "Si te gusta, dale una estrella en GitHub": "Wenn es dir gefällt, gib ihm einen Stern auf GitHub",
+  "Vidrio vivo sobre tus ventanas": "Lebendiges Glas über deinen Fenstern",
+  "Los hubs siempre visibles usan Niebla en lugar de un vidrio transparente, para que se lean sobre tus ventanas.": "Immer sichtbare Hubs nutzen Nebel statt durchsichtigem Glas, damit sie über deinen Fenstern lesbar bleiben.",
+  "Encima de otro programa, el vidrio lo curva y lo desenfoca al momento. Usa algo de procesador solo mientras está encima; si lo apagas, ahí muestra tu fondo de pantalla.": "Über einem anderen Programm krümmt und verwischt das Glas es sofort. Es braucht nur dort etwas Prozessorleistung; ausgeschaltet zeigt es dort deinen Hintergrund."
 }

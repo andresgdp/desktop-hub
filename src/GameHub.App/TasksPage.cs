@@ -102,6 +102,7 @@ public sealed class TasksPage : BarPage
         // Nothing can be planned for a day that is over.
         if (_shift < 0) _shift = 0;
         if (DayTasks.Add(_tasks, _new.Text, Day, _daily.IsChecked == true) is null) { Write(_new); return; }
+        Sounds.Play(Cue.Note);
         _new.Text = "";
         Changed();
         Write(_new);
@@ -215,6 +216,7 @@ public sealed class TasksPage : BarPage
         AutomationProperties.SetName(tick, task.Text);
         tick.Click += (_, _) =>
         {
+            Sounds.Play(tick.IsChecked == true ? Cue.Done : Cue.Undo);
             DayTasks.Tick(task, tick.IsChecked == true, Today, Day);
             Changed();
             if (_shift < 0 && !task.Daily) Bar.Say(L.T("Vuelve a estar pendiente para hoy"));

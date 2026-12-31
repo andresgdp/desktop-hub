@@ -98,7 +98,16 @@ public sealed class WallShot
         var shrink = Math.Max(least, radius >= 12 ? 4 : radius >= 5 ? 2 : 1);
         int w = Math.Max(1, _width / shrink), h = Math.Max(1, _height / shrink);
         var data = shrink == 1 ? (byte[])_crop.Clone() : Shrink(_crop, _width, w, h, shrink);
-        var r = (int)Math.Round(radius / shrink * 0.6);
+        Soften(data, w, h, radius / shrink);
+        var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, data, w * 4);
+        image.Freeze();
+        return image;
+    }
+
+    /// <summary>Blurs these pixels where they are.</summary>
+    public static void Soften(byte[] data, int w, int h, double radius)
+    {
+        var r = (int)Math.Round(radius * 0.6);
         if (r > 0)
         {
             var other = new byte[data.Length];
@@ -111,9 +120,6 @@ public sealed class WallShot
                 Box(other, data, h, w, r, w * 4, 4);
             }
         }
-        var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, data, w * 4);
-        image.Freeze();
-        return image;
     }
 
     private static byte[] Shrink(byte[] source, int width, int w, int h, int by)

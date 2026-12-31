@@ -52,7 +52,7 @@ public abstract class OptionsDialog : GlassDialog
                 drawing.Margin = new Thickness(0, 0, 6, 0);
                 option.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { drawing, new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center } } };
             }
-            option.Checked += (_, _) => chosen(value); // Not the click: a screen reader chooses without one.
+            option.Checked += (_, _) => { Sounds.Play(Cue.Tick); chosen(value); }; // Not the click: a screen reader chooses without one.
             grid.Children.Add(option);
         }
         return new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(3), Child = grid }.Paint(Border.BackgroundProperty, "GlassFill");
@@ -63,9 +63,21 @@ public abstract class OptionsDialog : GlassDialog
         object content = sign is null ? label : new DockPanel { Children = { Small(sign), new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } } };
         var box = new CheckBox { Content = content, IsChecked = value, Style = Ui.Look("Switch") };
         AutomationProperties.SetName(box, label);
-        box.Checked += (_, _) => changed(true);
-        box.Unchecked += (_, _) => changed(false);
+        box.Checked += (_, _) => { changed(true); Sounds.Play(Cue.On); };
+        box.Unchecked += (_, _) => { changed(false); Sounds.Play(Cue.Off); };
         return box;
+    }
+
+    protected void Range(string label, double value, double from, double to, string unit, Action<double> changed, string sign, double step = 1)
+    {
+        var shown = Ui.Words($"{value:0}{unit}", 14.5, "GlassSoft");
+        DockPanel.SetDock(shown, Dock.Right);
+        var drawing = Small(sign);
+        var slider = new Slider { Minimum = from, Maximum = to, Value = value, TickFrequency = step, IsSnapToTickEnabled = true, SmallChange = step, LargeChange = Math.Max(step, (to - from) / 10) };
+        AutomationProperties.SetName(slider, label);
+        slider.ValueChanged += (_, e) => { shown.Text = $"{e.NewValue:0}{unit}"; changed(e.NewValue); };
+        _content.Children.Add(new DockPanel { Margin = new Thickness(0, _content.Children.Count == 0 ? 0 : 16, 0, 3), Children = { drawing, shown, Ui.Words(label, 15, weight: FontWeights.Medium) } });
+        _content.Children.Add(slider);
     }
 
     protected static Button Quiet(string text, Action click, string? sign = null)
@@ -102,6 +114,14 @@ public sealed class Configuration : OptionsDialog
         var flow = Toggle(L.T("Usarla en la barra de juegos"), s.Flow, v => _hub.ChangeSettings(x => x.Flow = v));
         flow.Margin = new Thickness(0, 8, 0, 0);
         _content.Children.Add(flow);
+        Head(L.T("Sonidos"), L.T("Clics y gotas que acompañan cada movimiento."), Ui.SoundIcon);
+        _content.Children.Add(Toggle(L.T("Efectos de sonido"), s.Sounds, v => { _hub.ChangeSettings(x => x.Sounds = v); Build(); }));
+        if (s.Sounds)
+        {
+            _content.Children.Add(Toggle(L.T("También al pasar por los elementos"), s.HoverSounds, v => _hub.ChangeSettings(x => x.HoverSounds = v)));
+            // Each step is heard at the volume it sets.
+            Range(L.T("Volumen"), s.SoundLevel, 0, 100, " %", v => { _hub.ChangeSettings(x => x.SoundLevel = v); Sounds.Play(Cue.Tick, 1.2); }, Ui.SoundIcon, 5);
+        }
         Head(L.T("General"), sign: Ui.GearIcon);
         _content.Children.Add(Toggle(L.T("Abrir con Windows"), _hub.StartsWithWindows, v => _hub.StartsWithWindows = v));
         _content.Children.Add(Toggle(L.T("Animaciones"), s.Animations, v => _hub.ChangeSettings(x => x.Animations = v)));
@@ -114,6 +134,7 @@ public sealed class Configuration : OptionsDialog
         _content.Children.Add(Quiet(L.T("Repetir la guía de inicio"), () => { Close(); _desk.Welcome(); }));
         _content.Children.Add(Quiet(L.T("Abrir la biblioteca de juegos"), () => { Close(); _desk.OpenLibrary(); }));
         _content.Children.Add(Quiet(L.T("Cerrar Desklean"), Application.Current.Shutdown));
+        _content.Children.Add(Engraving.Signature(_hub));
     }
 }
 

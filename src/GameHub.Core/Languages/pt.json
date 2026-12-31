@@ -236,7 +236,6 @@
   "No se pudo conectar. Inténtalo de nuevo.": "Não foi possível conectar. Tente de novo.",
   "No apareció esa ciudad. Revisa cómo está escrita.": "Essa cidade não apareceu. Verifique como está escrita.",
   "Estilo": "Estilo",
-  "Claro": "Claro",
   "Prisma": "Prisma",
   "Niebla": "Névoa",
   "Humo": "Fumaça",
@@ -575,5 +574,18 @@
   "Tamaño de los elementos": "Tamanho dos itens",
   "Ancho": "Largura",
   "Alto": "Altura",
-  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "Para fixar uma aba específica, use o alfinete da barra aberta."
+  "Para fijar una pestaña concreta, usa la chincheta de la barra abierta.": "Para fixar uma aba específica, use o alfinete da barra aberta.",
+  "Cristalino": "Cristalino",
+  "Con tu fondo animado, el borde se mueve con él y usa algo más de procesador. Niebla, Humo y Sólido casi no gastan.": "Com seu fundo animado, a borda se move com ele e usa um pouco mais de processador. Névoa, Fumaça e Sólido quase não gastam.",
+  "Sonidos": "Sons",
+  "Clics y gotas que acompañan cada movimiento.": "Cliques e gotas que acompanham cada movimento.",
+  "Efectos de sonido": "Efeitos sonoros",
+  "También al pasar por los elementos": "Também ao passar pelos itens",
+  "Volumen": "Volume",
+  "Hecho por {0}, en GitHub": "Feito por {0}, no GitHub",
+  "Hecho por": "Feito por",
+  "Si te gusta, dale una estrella en GitHub": "Se gostou, dê uma estrela no GitHub",
+  "Vidrio vivo sobre tus ventanas": "Vidro vivo sobre suas janelas",
+  "Los hubs siempre visibles usan Niebla en lugar de un vidrio transparente, para que se lean sobre tus ventanas.": "Os hubs sempre visíveis usam Névoa em vez de vidro transparente, para serem lidos sobre suas janelas.",
+  "Encima de otro programa, el vidrio lo curva y lo desenfoca al momento. Usa algo de procesador solo mientras está encima; si lo apagas, ahí muestra tu fondo de pantalla.": "Sobre outro programa, o vidro o curva e desfoca ao vivo. Usa um pouco de processador só enquanto está em cima; se você desligar, ali ele mostra seu papel de parede."
 }

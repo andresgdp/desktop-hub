@@ -133,6 +133,14 @@ internal static class Native
         return false;
     }
 
+    /// <summary>What is seen over <paramref name="hwnd"/> in that area of the screen: menus, notices, other bars.</summary>
+    public static IEnumerable<nint> Above(nint hwnd, Int32Rect area)
+    {
+        const uint previous = 3;
+        for (var h = GetWindow(hwnd, previous); h != 0; h = GetWindow(h, previous))
+            if (IsWindowVisible(h) && GetWindowRect(h, out var r) && r.Left < area.X + area.Width && r.Right > area.X && r.Top < area.Y + area.Height && r.Bottom > area.Y) yield return h;
+    }
+
     /// <summary>True when a single window of another program covers all of that area of the screen.</summary>
     public static bool Hidden(nint hwnd, Int32Rect area)
     {
