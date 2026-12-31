@@ -10,7 +10,7 @@ using GameHub.Core.Detection;
 namespace GameHub.App;
 
 /// <summary>
-/// The first-run guide: games, programs, folders and notes, one step at a time. Tabs are only created at the end,
+/// The first-run guide: what this is, then games, programs, folders and notes one step at a time, and how it is used. Tabs are only created at the end,
 /// so leaving halfway changes nothing.
 /// </summary>
 public sealed class WelcomeGuide : GlassDialog
@@ -36,12 +36,13 @@ public sealed class WelcomeGuide : GlassDialog
         (_desk, _hub) = (desk, desk.Hub);
         _steps =
         [
-            (Hello, L.T("Tu escritorio, en una barra"), L.T("En menos de dos minutos dejas a mano tus juegos, programas y documentos.")),
-            (Hubs, L.T("Hubs para empezar"), L.T("Unas pestañas que casi todo el mundo acaba usando. Quita las que no quieras; siempre puedes crear otras.")),
-            (Games, L.T("Tus juegos"), L.T("Los de Steam, Epic y Riot aparecen solos. Los demás se leen de una carpeta con sus accesos directos, o se añaden uno a uno.")),
+            (Hello, L.T("Tu escritorio, en una barra"), L.T("Desklean reúne tus juegos, programas, documentos y notas en una barra de cristal, para que el escritorio quede sin iconos.")),
+            (Hubs, L.T("Pestañas para empezar"), L.T("Dentro de la barra todo va en pestañas. Estas las acaba usando casi todo el mundo: quita las que no quieras, siempre puedes crear otras.")),
+            (Games, L.T("Tus juegos"), L.T("Los de Steam, Epic y Riot aparecen solos. Los demás se leen de una carpeta con sus accesos directos, o se añaden uno a uno.") + (Shortcut.Parse(_hub.Settings.LibraryKeys) is { } big ? " " + L.F($"Con {big.Shown} los ves todos a pantalla grande.") : "")),
             (Programs, L.T("Programas de acceso rápido"), L.T("Marca los que usas a menudo. Irán juntos en la pestaña Programas.")),
             (Folders, L.T("Documentos y carpetas"), L.T("Cada carpeta que marques será una pestaña con lo que tenga dentro. Tus archivos no se mueven.")),
             (Physics, L.T("Carátulas con física"), L.T("Gira la rueda del mouse o mueve el cursor sobre tus juegos: se deslizan con peso y crecen al llegar a él, más cuanto más rápido vayas. Pruébalo aquí.")),
+            (Using, L.T("Cómo se usa"), L.T("Lo que conviene saber para el día a día.")),
             (Ready, L.T("Todo listo"), L.T("Elige dónde va la barra. Lo demás se cambia cuando quieras en Personalizar.")),
         ];
 
@@ -129,20 +130,49 @@ public sealed class WelcomeGuide : GlassDialog
     private UIElement Hello()
     {
         var rows = new StackPanel();
-        void Row(string glyph, string title, string text)
-        {
-            var plate = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 0, 18, 0), Child = Ui.Icon(glyph, 27, 1.5) }.Paint(BackgroundProperty, "GlassFill");
-            plate.Paint(System.Windows.Documents.TextElement.ForegroundProperty, "GlassInk");
-            DockPanel.SetDock(plate, Dock.Left);
-            var words = Ui.Words(text, 14.5, "GlassSoft");
-            words.Margin = new Thickness(0, 3, 0, 0);
-            rows.Children.Add(new DockPanel { Margin = new Thickness(0, 6, 0, 18), Children = { plate, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Words(title, 16.5, weight: FontWeights.Medium), words } } } });
-        }
-        Row(Ui.PointerIcon, L.T("Pasa el cursor por la barra"), L.T("En reposo solo muestra la hora. Al acercarte se abre con tus pestañas."));
-        Row(Ui.PlusIcon, L.T("Arrastra lo que quieras"), L.T("Suelta archivos, programas o carpetas sobre una pestaña para añadirlos."));
-        Row(Ui.SearchIcon, L.T("Busca en todo"), Shortcut.Parse(_hub.Settings.SearchKeys) is { } keys ? L.F($"Con {keys.Shown}, desde cualquier programa.") : L.T("Con la lupa de la barra abierta."));
-        Row(Ui.TuneIcon, L.T("Hazla tuya"), L.T("Lugar, tamaño, cristal y widgets se cambian en Personalizar."));
+        rows.Children.Add(_hub.Settings.OpenOnClick
+            ? Fact(Ui.PointerIcon, L.T("Se abre con un clic"), L.T("En reposo muestra la hora y los widgets que elijas. Se cierra al apartar el cursor."))
+            : Fact(Ui.PointerIcon, L.T("Se abre al pasar el cursor"), L.T("En reposo muestra la hora y los widgets que elijas. Se cierra al apartar el cursor.")));
+        rows.Children.Add(Fact(Ui.TabsIcon, L.T("Dentro hay pestañas"), L.T("De juegos, de programas o carpetas, de notas y de tareas. Si arrastras una fuera, tendrá su propia barra.")));
+        rows.Children.Add(Fact(Ui.PlusIcon, L.T("Arrastra lo que quieras"), L.T("Suelta archivos, programas o carpetas sobre una pestaña. Son accesos: al quitarlos, el archivo sigue en su sitio.")));
+        rows.Children.Add(Fact(Ui.TuneIcon, L.T("Hazla tuya"), L.T("Lugar, tamaño, cristal y widgets se cambian en Personalizar.")));
         return rows;
+    }
+
+    /// <summary>What nobody would find out alone: the way in when it is covered, the way back, and what each button is for.</summary>
+    private UIElement Using()
+    {
+        var rows = new StackPanel();
+        rows.Children.Add(Fact(Ui.FrontIcon, L.T("Si tus ventanas la tapan"), L.T("Ábrela con el icono junto al reloj de Windows, o deja el cursor quieto en el borde de la pantalla donde está, si no es el de la barra de tareas.")));
+        rows.Children.Add(Fact(Ui.SearchIcon, L.T("Busca en todo"), (Shortcut.Parse(_hub.Settings.SearchKeys) is { } keys ? L.F($"Con {keys.Shown}, desde cualquier programa.") : L.T("Con la lupa de la barra abierta.")) + " " + L.T("Encuentra también notas, tareas y programas instalados.")));
+        rows.Children.Add(Fact(Ui.UndoIcon, L.T("Clic derecho para lo demás"), L.T("Sobre un elemento, una pestaña o la barra: editar, ordenar, mover o quitar. Si te equivocas, pulsa Deshacer en el aviso.")));
+        rows.Children.Add(Heading(L.T("Los botones de la barra abierta"), 2));
+        var grid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 8, 0, 0) };
+        foreach (var (glyph, name) in new[]
+        {
+            (Ui.SearchIcon, L.T("Buscar")), (Ui.PlusIcon, L.T("Añadir cosas o una pestaña")), (Ui.MoreIcon, L.T("Opciones de la pestaña")), (Ui.PinIcon, L.T("Mantener abierta")),
+            (Ui.FrontIcon, L.T("Siempre visible")), (Ui.MoveIcon, L.T("Arrastra para mover la barra")), (Ui.TuneIcon, L.T("Personalizar")), (Ui.GearIcon, L.T("Configuración")),
+        })
+        {
+            var icon = Ui.Icon(glyph, 21, 1.5);
+            icon.Margin = new Thickness(2, 0, 12, 0);
+            DockPanel.SetDock(icon, Dock.Left);
+            var words = Ui.Words(name, 14.5, "GlassSoft");
+            words.VerticalAlignment = VerticalAlignment.Center;
+            grid.Children.Add(new DockPanel { MinHeight = 32, Margin = new Thickness(0, 0, 12, 0), Children = { icon, words } }.Paint(System.Windows.Documents.TextElement.ForegroundProperty, "GlassInk"));
+        }
+        rows.Children.Add(grid);
+        return Scroller(rows);
+    }
+
+    private static DockPanel Fact(string glyph, string title, string text)
+    {
+        var plate = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 0, 18, 0), Child = Ui.Icon(glyph, 27, 1.5) }.Paint(BackgroundProperty, "GlassFill");
+        plate.Paint(System.Windows.Documents.TextElement.ForegroundProperty, "GlassInk");
+        DockPanel.SetDock(plate, Dock.Left);
+        var words = Ui.Words(text, 14.5, "GlassSoft");
+        words.Margin = new Thickness(0, 3, 0, 0);
+        return new DockPanel { Margin = new Thickness(0, 3, 0, 15), Children = { plate, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Words(title, 16.5, weight: FontWeights.Medium), words } } } };
     }
 
     private void OnGames()
@@ -395,7 +425,7 @@ public sealed class WelcomeGuide : GlassDialog
         list.Margin = new Thickness(0, 4, 0, 0);
         rows.Children.Add(list);
         rows.Children.Add(Heading(L.T("Para volver aquí"), 20));
-        var again = Ui.Words(L.T("La guía se repite desde Configuración.") + " " + L.T("Para mover una barra, arrástrala; para separar una pestaña, arrástrala fuera."), 15, "GlassSoft");
+        var again = Ui.Words(L.T("La guía se repite desde Configuración.") + " " + L.T("Para mover una barra, arrástrala, también a otra pantalla."), 15, "GlassSoft");
         again.Margin = new Thickness(0, 4, 0, 0);
         rows.Children.Add(again);
         rows.Children.Add(Engraving.Signature(_hub));
