@@ -37,14 +37,14 @@ public abstract class SidePanel : StackPanel
         Label(label);
         var box = new TextBox { Text = value ?? "" };
         AutomationProperties.SetName(box, label);
-        var browse = Button("Elegir…", () =>
+        var browse = Button(L.T("Elegir…"), () =>
         {
             var dialog = new OpenFileDialog { Filter = filter };
             if (ShowDialog(dialog)) box.Text = dialog.FileName;
         });
         browse.Height = 40;
         browse.Margin = new Thickness(8, 0, 0, 0);
-        AutomationProperties.SetName(browse, "Elegir: " + label);
+        AutomationProperties.SetName(browse, L.F($"Elegir: {label}"));
         DockPanel.SetDock(browse, Dock.Right);
         Children.Add(new DockPanel { Children = { browse, box } });
         return box;
@@ -95,8 +95,8 @@ public abstract class SidePanel : StackPanel
 /// <summary>Edits a game, or adds one when there is no game yet.</summary>
 public sealed class EditPanel : SidePanel
 {
-    private const string Programs = "Programas|*.exe;*.lnk;*.bat|Todos los archivos|*.*";
-    private const string Pictures = "Imágenes|*.jpg;*.jpeg;*.png;*.bmp|Todos los archivos|*.*";
+    private static string Programs => $"{L.T("Programas")}|*.exe;*.lnk;*.bat|{L.T("Todos los archivos")}|*.*";
+    private static string Pictures => $"{L.T("Imágenes")}|*.jpg;*.jpeg;*.png;*.bmp|{L.T("Todos los archivos")}|*.*";
     private readonly HubGame? _game;
     private readonly TextBox _title, _executable, _arguments;
     private readonly TextBox? _cover, _hero, _logo;
@@ -109,12 +109,12 @@ public sealed class EditPanel : SidePanel
         var saved = game is null ? null : hub.Data.Overrides.GetValueOrDefault(game.Id);
         var manual = hub.Data.ManualGames.FirstOrDefault(m => m.Id == game?.Id);
 
-        Title(game is null ? "Añadir juego" : "Editar juego");
-        _title = Input("Nombre", game?.Title);
+        Title(game is null ? L.T("Añadir juego") : L.T("Editar juego"));
+        _title = Input(L.T("Nombre"), game?.Title);
         _executable = FileInput(
-            game is null || manual is not null ? "Ejecutable" : "Ejecutable propio (vacío: el detectado)",
+            game is null || manual is not null ? L.T("Ejecutable") : L.T("Ejecutable propio (vacío: el detectado)"),
             manual?.Executable ?? saved?.Executable, Programs);
-        _arguments = Input("Argumentos (opcional)", manual?.Arguments ?? saved?.Arguments);
+        _arguments = Input(L.T("Argumentos (opcional)"), manual?.Arguments ?? saved?.Arguments);
 
         if (game is null)
         {
@@ -125,34 +125,34 @@ public sealed class EditPanel : SidePanel
         }
         else
         {
-            _cover = FileInput("Portada", saved?.Cover, Pictures);
-            _hero = FileInput("Fondo", saved?.Hero, Pictures);
-            _logo = FileInput("Logotipo", saved?.Logo, Pictures);
-            var find = Button("Buscar imágenes en internet", () => { });
+            _cover = FileInput(L.T("Portada"), saved?.Cover, Pictures);
+            _hero = FileInput(L.T("Fondo"), saved?.Hero, Pictures);
+            _logo = FileInput(L.T("Logotipo"), saved?.Logo, Pictures);
+            var find = Button(L.T("Buscar imágenes en internet"), () => { });
             find.Margin = new Thickness(0, 14, 0, 0);
             find.Click += async (_, _) => await FindAsync(find);
             Children.Add(find);
-            Label("Solo se envía el nombre del juego a las tiendas de Steam y Microsoft. En los de Epic se usan las direcciones que guarda su launcher.");
-            _utility = Check("Es una utilidad, no un juego", game.IsUtility);
-            _hidden = Check("Ocultar de la biblioteca", game.Hidden);
+            Label(L.T("Solo se envía el nombre del juego a las tiendas de Steam y Microsoft. En los de Epic se usan las direcciones que guarda su launcher."));
+            _utility = Check(L.T("Es una utilidad, no un juego"), game.IsUtility);
+            _hidden = Check(L.T("Ocultar de la biblioteca"), game.Hidden);
         }
 
         _status = Label("");
         _status.Foreground = (System.Windows.Media.Brush)Application.Current.Resources["Ink"];
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Assertive);
         var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        var save = Button(game is null ? "Añadir juego" : "Guardar cambios", Commit, "PlayButton");
+        var save = Button(game is null ? L.T("Añadir juego") : L.T("Guardar cambios"), Commit, "PlayButton");
         save.Height = 48;
         save.FontSize = 17;
         actions.Children.Add(save);
-        var cancel = Button("Cancelar", stage.CloseDrawer);
+        var cancel = Button(L.T("Cancelar"), stage.CloseDrawer);
         cancel.Height = 48;
         cancel.Margin = new Thickness(10, 0, 0, 0);
         actions.Children.Add(cancel);
         Children.Add(actions);
         if (manual is not null)
         {
-            var remove = Button("Quitar de la biblioteca", () => { stage.CloseDrawer(); hub.RemoveManual(manual.Id); });
+            var remove = Button(L.T("Quitar de la biblioteca"), () => { stage.CloseDrawer(); hub.RemoveManual(manual.Id); });
             remove.Margin = new Thickness(0, 24, 0, 0);
             Children.Add(remove);
         }
@@ -162,11 +162,11 @@ public sealed class EditPanel : SidePanel
     {
         var title = _title.Text.Trim();
         var executable = Value(_executable)?.Trim('"');
-        if (executable is not null && !File.Exists(executable)) { _status.Text = "Ese ejecutable no existe. Revisa la ruta."; return; }
+        if (executable is not null && !File.Exists(executable)) { _status.Text = L.T("Ese ejecutable no existe. Revisa la ruta."); return; }
 
         if (_game is null)
         {
-            if (executable is null || title.Length == 0) { _status.Text = "Indica el nombre y el ejecutable."; return; }
+            if (executable is null || title.Length == 0) { _status.Text = L.T("Indica el nombre y el ejecutable."); return; }
             var id = Hub.AddManual(title, executable, Value(_arguments));
             Stage.CloseDrawer();
             Stage.Select(id);
@@ -175,7 +175,7 @@ public sealed class EditPanel : SidePanel
 
         if (Hub.Data.ManualGames.FirstOrDefault(m => m.Id == _game.Id) is { } manual)
         {
-            if (executable is null) { _status.Text = "Indica el ejecutable."; return; }
+            if (executable is null) { _status.Text = L.T("Indica el ejecutable."); return; }
             manual.Executable = executable;
             manual.Arguments = Value(_arguments);
             executable = null;
@@ -197,20 +197,20 @@ public sealed class EditPanel : SidePanel
     private async Task FindAsync(Button button)
     {
         button.IsEnabled = false;
-        _status.Text = "Buscando imágenes…";
+        _status.Text = L.T("Buscando imágenes…");
         try
         {
             if (await Hub.FindArtworkAsync(_game!))
             {
                 var o = Hub.Data.OverrideFor(_game!.Id);
                 (_cover!.Text, _hero!.Text, _logo!.Text) = (o.Cover ?? "", o.Hero ?? "", o.Logo ?? "");
-                _status.Text = "Imágenes añadidas.";
+                _status.Text = L.T("Imágenes añadidas.");
             }
-            else _status.Text = "No hay imágenes con ese nombre exacto. Prueba con el título oficial en inglés o elige archivos.";
+            else _status.Text = L.T("No hay imágenes con ese nombre exacto. Prueba con el título oficial en inglés o elige archivos.");
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
         {
-            _status.Text = "No se pudo conectar. Comprueba tu conexión y vuelve a intentarlo.";
+            _status.Text = L.T("No se pudo conectar. Comprueba tu conexión y vuelve a intentarlo.");
         }
         finally { button.IsEnabled = true; }
     }

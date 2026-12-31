@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -115,7 +114,6 @@ public sealed class Pulse
 
 public static class Widgets
 {
-    private static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es");
     public static readonly FontFamily Sans = new(new Uri("pack://application:,,,/DesktopGameHub;component/"), "./Fonts/#Albert Sans");
     private static readonly FontFamily Serif = new(new Uri("pack://application:,,,/DesktopGameHub;component/"), "./Fonts/#Instrument Serif");
     private static readonly FontFamily Dots = new(new Uri("pack://application:,,,/DesktopGameHub;component/"), "./Fonts/#Doto");
@@ -141,10 +139,10 @@ public static class Widgets
             case WidgetKind.Clock: return Clock(hub.Settings.Clock, hub.Settings.Clock.Style, now, ink, soft, s, upright);
             case WidgetKind.Date:
                 return upright
-                    ? Column(Label(now.ToString("ddd", Es).TrimEnd('.'), 14 * s, soft), Label(now.Day.ToString(Es), 22 * s, ink))
-                    : Label(Capital(now.ToString("dddd d", Es)), 16 * s, ink);
+                    ? Column(Label(now.ToString("ddd", L.Culture).TrimEnd('.'), 14 * s, soft), Label(now.Day.ToString(L.Culture), 22 * s, ink))
+                    : Label(Capital(now.ToString(L.T("dddd d"), L.Culture)), 16 * s, ink);
             case WidgetKind.Weather:
-                if (pulse.Weather is not { } w) return hub.Settings.Weather.City is null ? Label("Elige tu ciudad", 14 * s, soft) : null;
+                if (pulse.Weather is not { } w) return hub.Settings.Weather.City is null ? Label(L.T("Elige tu ciudad"), 14 * s, soft) : null;
                 var degrees = hub.Settings.Weather.Fahrenheit ? w.Celsius * 9 / 5 + 32 : w.Celsius;
                 var sky = Pair(Sky(w.Kind, w.IsDay, ink, 24 * s), Label($"{Math.Round(degrees):0}°", 19 * s, ink), 8 * s, upright);
                 return sky;
@@ -165,8 +163,8 @@ public static class Widgets
 
     public static FrameworkElement Clock(ClockConfig config, ClockStyle style, DateTime t, Brush ink, Brush soft, double s, bool upright)
     {
-        var hour = config.TwelveHour ? (t.Hour % 12 == 0 ? 12 : t.Hour % 12).ToString(Es) : t.ToString("HH", Es);
-        var minute = t.ToString("mm", Es);
+        var hour = config.TwelveHour ? (t.Hour % 12 == 0 ? 12 : t.Hour % 12).ToString(L.Culture) : t.ToString("HH", L.Culture);
+        var minute = t.ToString("mm", L.Culture);
         if (style == ClockStyle.Analog) return Dial(t, ink, soft, 44 * s);
         if (style == ClockStyle.Words)
         {
@@ -208,7 +206,7 @@ public static class Widgets
         Text = text, FontFamily = Sans, FontSize = size, Foreground = ink, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
     };
 
-    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpper(text[0], Es) + text[1..];
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpper(text[0], L.Culture) + text[1..];
 
     private static StackPanel Column(params UIElement[] parts)
     {
@@ -300,7 +298,7 @@ public static class Widgets
         var scale = new ScaleTransform(size / 24, size / 24);
         return new Grid
         {
-            Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, ToolTip = "Memoria en uso",
+            Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, ToolTip = L.T("Memoria en uso"),
             Children =
             {
                 new Path { Data = new EllipseGeometry(new Point(12, 12), 9.5, 9.5), Stroke = soft, Opacity = 0.35, StrokeThickness = 2.6, RenderTransform = scale },

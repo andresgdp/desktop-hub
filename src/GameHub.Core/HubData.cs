@@ -26,6 +26,8 @@ public sealed class HubSettings
     /// <summary>Size of the open tray: tiles along the edge and lines of them.</summary>
     public int Columns { get; set; } = 9;
     public int Rows { get; set; } = 2;
+    /// <summary>A code of <see cref="L.All"/>, or <see cref="L.Auto"/>. Null in data from before there was a choice.</summary>
+    public string? Language { get; set; }
     public SignLook TabLook { get; set; } = SignLook.Name;
     /// <summary>Look for a cover on the internet when a game has none.</summary>
     public bool AutoCovers { get; set; } = true;
@@ -108,7 +110,7 @@ public sealed class HubStore(string folder)
     public string ArtworkFolder => Path.Combine(Folder, "artwork");
 
     /// <summary>Without a file there is nothing configured yet, and the guide is offered.</summary>
-    public HubData Load() => File.Exists(PathOf(Main)) ? Read<HubData>(Main) : new HubData { Settings = { WelcomePending = true } };
+    public HubData Load() => File.Exists(PathOf(Main)) ? Read<HubData>(Main) : new HubData { Settings = { WelcomePending = true, Language = L.Auto } };
 
     public void Save(HubData data) => Write(Main, data);
 

@@ -101,7 +101,14 @@ public static class Ui
         e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(milliseconds)) { BeginTime = TimeSpan.FromMilliseconds(delay), EasingFunction = Ease });
     }
 
-    public static ContextMenu Menu() => new();
+    /// <summary>Tells the language to a window or menu, so that Windows takes the letters its font lacks from the right one: Chinese and Japanese draw them differently.</summary>
+    public static T Speaking<T>(this T element) where T : FrameworkElement
+    {
+        element.Language = System.Windows.Markup.XmlLanguage.GetLanguage(L.Culture.Name);
+        return element;
+    }
+
+    public static ContextMenu Menu() => new ContextMenu().Speaking();
 
     public static MenuItem Item(this ItemsControl menu, string text, Action? click = null, bool enabled = true, bool ticked = false, string? sign = null)
     {
@@ -142,6 +149,7 @@ public abstract class GlassDialog : Window
     protected GlassDialog(Desk desk, string title, double width, double height)
     {
         _desk = desk;
+        this.Speaking();
         var area = SystemParameters.WorkArea;
         (_width, _height) = (width, Math.Min(height, area.Height - 40));
         (Width, Height, Title) = (_width + 2 * Pad, _height + 2 * Pad, title);
@@ -152,7 +160,7 @@ public abstract class GlassDialog : Window
         Ui.Tone(Resources, light: false);
         Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Ui.Look("ThinScroll");
 
-        var close = Ui.IconPress(Ui.CloseIcon, "Cerrar", Close);
+        var close = Ui.IconPress(Ui.CloseIcon, L.T("Cerrar"), Close);
         close.Paint(BackgroundProperty, "GlassFill");
         DockPanel.SetDock(close, Dock.Right);
         var heading = Ui.Words(title, 22, weight: FontWeights.Medium);
@@ -223,7 +231,7 @@ public sealed class Ask : GlassDialog
         var accept = Ui.Press(ok, ok, Finish);
         accept.Paint(BackgroundProperty, "GlassInk").Paint(ForegroundProperty, "GlassOnInk");
         (accept.Height, accept.Padding, accept.IsDefault) = (42, new Thickness(22, 0, 22, 0), true);
-        var cancel = Ui.Press("Cancelar", "Cancelar", Close);
+        var cancel = Ui.Press(L.T("Cancelar"), L.T("Cancelar"), Close);
         (cancel.Height, cancel.Padding, cancel.Margin) = (42, new Thickness(18, 0, 18, 0), new Thickness(0, 0, 6, 0));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Children = { cancel, accept } };
         Body.Children.Add(new StackPanel { Children = { words, box } });

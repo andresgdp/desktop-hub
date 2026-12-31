@@ -27,7 +27,7 @@ public static class Layout
         var section = new HubSection
         {
             Id = Guid.NewGuid().ToString("N"),
-            Name = string.IsNullOrWhiteSpace(name) ? "Nueva sección" : name.Trim(),
+            Name = string.IsNullOrWhiteSpace(name) ? L.T("Nueva sección") : name.Trim(),
             Kind = kind,
             DockId = s.Docks.Any(d => d.Id == dockId) ? dockId : Main,
         };
@@ -153,7 +153,23 @@ public static class Layout
         if (pinned) foreach (var section in s.Sections) section.Order.RemoveAll(id => SameId(id, item.Id));
     }
 
-    private static HubSection Games() => new() { Id = "games", Name = "Juegos", Kind = SectionKind.Games };
+    // The names that the hub itself gives to tabs.
+    private static readonly string[] Given = ["Juegos", "Programas", "Tablero", "Tareas", "Documentos", "Descargas", "Escritorio", "Imágenes", "Música", "Vídeos"];
+
+    /// <summary>Puts in the language in use the tabs that still have a name given by the hub. Those named by the user stay.</summary>
+    public static void Translate(HubSettings s)
+    {
+        foreach (var given in Given)
+        {
+            var names = L.Everywhere(given).ToHashSet();
+            foreach (var section in s.Sections.Where(x => names.Contains(x.Name))) section.Name = L.T(given);
+        }
+    }
+
+    /// <summary>The name in Spanish of a tab named by the hub; any other name as it is.</summary>
+    public static string Original(string name) => Given.FirstOrDefault(g => L.T(g) == name) ?? name;
+
+    private static HubSection Games() => new() { Id = "games", Name = L.T("Juegos"), Kind = SectionKind.Games };
 
     private static HubSection? Find(HubSettings s, string id) => s.Sections.FirstOrDefault(x => x.Id == id);
 

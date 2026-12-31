@@ -29,6 +29,7 @@ public partial class StageWindow : Window
         _hub = hub;
         _selectedId = gameId;
         InitializeComponent();
+        this.Speaking();
         (_front, _back) = (HeroA, HeroB);
         // Slightly larger than the window, so parallax never uncovers an edge.
         Scene.RenderTransformOrigin = new Point(0.5, 0.5);
@@ -137,8 +138,8 @@ public partial class StageWindow : Window
         Info.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         if (empty)
         {
-            EmptyText.Text = _filter.Search.Length > 0 ? $"Ningún juego coincide con «{_filter.Search}»"
-                : _filter.FavoritesOnly ? "Marca un juego con la estrella para verlo aquí" : "No hay juegos en esta vista";
+            EmptyText.Text = _filter.Search.Length > 0 ? L.F($"Ningún juego coincide con «{_filter.Search}»")
+                : _filter.FavoritesOnly ? L.T("Marca un juego con la estrella para verlo aquí") : L.T("No hay juegos en esta vista");
         }
         Rail.SetGames(games, _selectedId);
     }
@@ -148,13 +149,13 @@ public partial class StageWindow : Window
         var visible = _hub.Games.Where(g => !g.Hidden).ToList();
         var tabs = new List<(string Name, LibraryFilter Filter)>
         {
-            ("Todos", new()),
-            ("Favoritos", new(FavoritesOnly: true)),
+            (L.T("Todos"), new()),
+            (L.T("Favoritos"), new(FavoritesOnly: true)),
         };
         tabs.AddRange(visible.Where(g => !g.IsUtility).Select(g => g.Platform).Distinct().Order()
             .Select(p => (Text.Platform(p), new LibraryFilter(Platform: p))));
-        if (visible.Any(g => g.IsUtility)) tabs.Add(("Utilidades", new(Utilities: true)));
-        if (_hub.Games.Any(g => g.Hidden)) tabs.Add(("Ocultos", new(Hidden: true)));
+        if (visible.Any(g => g.IsUtility)) tabs.Add((L.T("Utilidades"), new(Utilities: true)));
+        if (_hub.Games.Any(g => g.Hidden)) tabs.Add((L.T("Ocultos"), new(Hidden: true)));
 
         if (Tabs.Children.Count == tabs.Count && Tabs.Children.Cast<RadioButton>().Select(b => (string)b.Content).SequenceEqual(tabs.Select(t => t.Name)))
         {
@@ -200,7 +201,7 @@ public partial class StageWindow : Window
         Play.Content = Text.Action(game, running);
         Play.IsEnabled = !running;
         Favorite.Content = game.Favorite ? "\uE735" : "\uE734";
-        AutomationProperties.SetName(Favorite, game.Favorite ? "Quitar de favoritos" : "Añadir a favoritos");
+        AutomationProperties.SetName(Favorite, game.Favorite ? L.T("Quitar de favoritos") : L.T("Añadir a favoritos"));
         Favorite.ToolTip = AutomationProperties.GetName(Favorite);
         Facts.Children.Clear();
         AddFact(Text.Platform(game.Platform));

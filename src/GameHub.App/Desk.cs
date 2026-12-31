@@ -195,6 +195,19 @@ public sealed class Desk : IDisposable
         _guide.Present();
     }
 
+    /// <summary>Changes the language. What is on screen is made again, so that nothing keeps the old one.</summary>
+    public void Speak(string language)
+    {
+        foreach (var dock in _docks.Values) dock.Close();
+        _docks.Clear();
+        Hub.Speak(language);
+        if (_guide is { } guide) { guide.Close(); Welcome(); }
+        if (_panel is not { } panel) return;
+        var dockId = panel.DockId;
+        panel.Close();
+        Personalize(dockId, "uso");
+    }
+
     public void Track(ContextMenu menu)
     {
         if (_menu is not null) _menu.IsOpen = false;

@@ -26,7 +26,7 @@ public sealed class Personalize : GlassDialog
 
     private sealed class BitmapSourceHolder { public ImageSource? Image; }
 
-    public Personalize(Desk desk, string dockId, string page) : base(desk, "Personalizar", 470, 780)
+    public Personalize(Desk desk, string dockId, string page) : base(desk, L.T("Personalizar"), 470, 780)
     {
         (_desk, _hub, _dockId, _page) = (desk, desk.Hub, dockId, page);
         _scroller = Scroller(_content);
@@ -43,6 +43,7 @@ public sealed class Personalize : GlassDialog
         _ = ShowScreenAsync();
     }
 
+    public string DockId => _dockId;
     private DockConfig Bound => _hub.Settings.Docks.FirstOrDefault(d => d.Id == _dockId) ?? _hub.Settings.Docks[0];
 
     public void Go(string dockId, string page)
@@ -65,7 +66,7 @@ public sealed class Personalize : GlassDialog
 
     private void Build()
     {
-        _tabs.Content = Row(Pages.Select(p => (p.Name, p.Id)), _page, id => { _page = id; _scroller.ScrollToTop(); Build(); }, "Apartado", 13.5);
+        _tabs.Content = Row(Pages.Select(p => (L.T(p.Name), p.Id)), _page, id => { _page = id; _scroller.ScrollToTop(); Build(); }, L.T("Apartado"), 13.5);
         _content.Children.Clear();
         if (_hub.Settings.Docks.All(d => d.Id != _dockId)) _dockId = "main";
         switch (_page)
@@ -91,9 +92,9 @@ public sealed class Personalize : GlassDialog
         _content.Children.Add(words);
     }
 
-    private Border Row<T>(IEnumerable<(string Name, T Value)> options, T current, Action<T> chosen, string label, double size = 14.5)
+    private Border Row<T>(IEnumerable<(string Name, T Value)> options, T current, Action<T> chosen, string label, double size = 14.5, int columns = 0)
     {
-        var grid = new UniformGrid { Rows = 1 };
+        var grid = columns > 0 ? new UniformGrid { Columns = columns } : new UniformGrid { Rows = 1 };
         var group = "g" + _group++;
         foreach (var (name, value) in options)
         {
@@ -134,8 +135,8 @@ public sealed class Personalize : GlassDialog
     private void WhichBar()
     {
         if (_hub.Settings.Docks.Count < 2) return;
-        Head("Qué barra");
-        _content.Children.Add(Row(_hub.Settings.Docks.Select(d => (d.Id == "main" ? "Hub" : _hub.Section(d.Id)?.Name ?? "Otra", d.Id)), _dockId, id => { _dockId = id; Build(); }, "Barra"));
+        Head(L.T("Qué barra"));
+        _content.Children.Add(Row(_hub.Settings.Docks.Select(d => (d.Id == "main" ? "Hub" : _hub.Section(d.Id)?.Name ?? L.T("Otra"), d.Id)), _dockId, id => { _dockId = id; Build(); }, L.T("Barra")));
     }
 
     // ---- Pages ----
@@ -143,7 +144,7 @@ public sealed class Personalize : GlassDialog
     private void Place()
     {
         WhichBar();
-        Head("Dónde va en la pantalla");
+        Head(L.T("Dónde va en la pantalla"));
         var screen = new Canvas { Width = 400, Height = 225 };
         var back = new Border { Width = 400, Height = 225, CornerRadius = new CornerRadius(14), Background = _screen.Image is null ? Brushes.Black : new ImageBrush(_screen.Image) { Stretch = Stretch.UniformToFill }, BorderThickness = new Thickness(1) };
         back.Paint(Border.BorderBrushProperty, "GlassFill2");
@@ -156,9 +157,9 @@ public sealed class Personalize : GlassDialog
                 var center = edge switch { DockEdge.Top => new Point(across[align], 20), DockEdge.Bottom => new Point(across[align], 205), DockEdge.Left => new Point(20, down[align]), _ => new Point(380, down[align]) };
                 var chosen = Bound.Edge == edge && Bound.Align == align;
                 var mark = new Border { Width = side ? 8 : 44, Height = side ? 34 : 8, CornerRadius = new CornerRadius(4), Background = Ui.Brush(chosen ? Colors.White : Color.FromArgb(0x60, 255, 255, 255)), BorderBrush = Ui.Brush(Color.FromArgb(0x70, 0, 0, 0)), BorderThickness = new Thickness(chosen ? 0 : 1) };
-                var name = (edge switch { DockEdge.Top => "Arriba", DockEdge.Bottom => "Abajo", DockEdge.Left => "Izquierda", _ => "Derecha" }) + ", " + (side ? new[] { "arriba", "al centro", "abajo" } : ["a la izquierda", "al centro", "a la derecha"])[align];
+                var name = (edge switch { DockEdge.Top => L.T("Arriba"), DockEdge.Bottom => L.T("Abajo"), DockEdge.Left => L.T("Izquierda"), _ => L.T("Derecha") }) + ", " + (side ? new[] { L.T("arriba"), L.T("al centro"), L.T("abajo") } : [L.T("a la izquierda"), L.T("al centro"), L.T("a la derecha")])[align];
                 var (e, a) = (edge, align);
-                var spot = Ui.Press(mark, name + (chosen ? " (actual)" : ""), () => Change(_ => (Bound.Edge, Bound.Align) = (e, a), rebuild: true), "TileButton");
+                var spot = Ui.Press(mark, name + (chosen ? L.T(" (actual)") : ""), () => Change(_ => (Bound.Edge, Bound.Align) = (e, a), rebuild: true), "TileButton");
                 (spot.Width, spot.Height, spot.ToolTip) = (side ? 34 : 70, side ? 50 : 34, name);
                 mark.HorizontalAlignment = HorizontalAlignment.Center;
                 Canvas.SetLeft(spot, center.X - spot.Width / 2);
@@ -166,13 +167,13 @@ public sealed class Personalize : GlassDialog
                 screen.Children.Add(spot);
             }
         _content.Children.Add(new Viewbox { Child = screen, Stretch = Stretch.Uniform });
-        Range("Tamaño", Bound.Size, 60, 150, " %", v => Change(_ => Bound.Size = v));
-        Range("Distancia al borde", Bound.Gap, 0, 120, " px", v => Change(_ => Bound.Gap = v));
-        Head("Forma en reposo");
-        _content.Children.Add(Row([("Barra", DockShape.Bar), ("Gota", DockShape.Drop), ("Línea", DockShape.Line)], Bound.Shape, v => Change(_ => Bound.Shape = v), "Forma"));
-        Head("Tamaño al abrirse");
-        Range("Elementos a lo largo", _hub.Settings.Columns, 4, 14, "", v => Change(s => s.Columns = (int)v));
-        Range("Filas", _hub.Settings.Rows, 1, 4, "", v => Change(s => s.Rows = (int)v));
+        Range(L.T("Tamaño"), Bound.Size, 60, 150, " %", v => Change(_ => Bound.Size = v));
+        Range(L.T("Distancia al borde"), Bound.Gap, 0, 120, " px", v => Change(_ => Bound.Gap = v));
+        Head(L.T("Forma en reposo"));
+        _content.Children.Add(Row([(L.T("Barra"), DockShape.Bar), (L.T("Gota"), DockShape.Drop), (L.T("Línea"), DockShape.Line)], Bound.Shape, v => Change(_ => Bound.Shape = v), L.T("Forma")));
+        Head(L.T("Tamaño al abrirse"));
+        Range(L.T("Elementos a lo largo"), _hub.Settings.Columns, 4, 14, "", v => Change(s => s.Columns = (int)v));
+        Range(L.T("Filas"), _hub.Settings.Rows, 1, 4, "", v => Change(s => s.Rows = (int)v));
     }
 
     private void Bar()
@@ -180,11 +181,12 @@ public sealed class Personalize : GlassDialog
         WhichBar();
         if (Bound.Id != "main" && _hub.Section(Bound.Id) is { } own)
         {
-            Head("Cómo se presenta");
-            _content.Children.Add(Row([("Icono", SignLook.Icon), ("Nombre", SignLook.Name), ("Ambos", SignLook.Both), ("Nada", SignLook.None)], Bound.Sign, v => Change(_ => Bound.Sign = v), "Cómo se presenta"));
+            Head(L.T("Cómo se presenta"));
+            _content.Children.Add(Row([(L.T("Icono"), SignLook.Icon), (L.T("Nombre"), SignLook.Name), (L.T("Ambos"), SignLook.Both), (L.T("Nada"), SignLook.None)], Bound.Sign, v => Change(_ => Bound.Sign = v), L.T("Cómo se presenta")));
             var signs = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-            foreach (var (id, name, data) in Signs.All)
+            foreach (var (id, plain, data) in Signs.All)
             {
+                var name = L.T(plain);
                 var chosen = Signs.IdFor(own) == id;
                 var sign = Ui.IconPress(data, name, () => { _hub.EditLayout(_ => own.Icon = id); Build(); }, 46, 25);
                 Ui.SetRound(sign, new CornerRadius(14));
@@ -194,19 +196,20 @@ public sealed class Personalize : GlassDialog
             }
             _content.Children.Add(signs);
         }
-        Head("Al abrirse");
-        _content.Children.Add(Toggle("Mantener abierta", Bound.Pinned is not null, v => Change(s => Bound.Pinned = v ? s.Sections.FirstOrDefault(x => x.Visible && x.DockId == Bound.Id)?.Id : null)));
-        _content.Children.Add(Ui.Words("Para fijar una pestaña concreta, usa la chincheta de la barra abierta. Una vez fijada, cambia su tamaño arrastrando los bordes; doble clic en un borde lo restablece.", 13.5, "GlassSoft"));
-        Head(Bound.Id == "main" ? "Qué se ve en reposo" : "Qué más se ve en reposo", Bound.Shape switch { DockShape.Line => "Con la forma de línea no se muestra nada.", DockShape.Drop => "En la gota cabe solo el primero.", _ => null });
+        Head(L.T("Al abrirse"));
+        _content.Children.Add(Toggle(L.T("Mantener abierta"), Bound.Pinned is not null, v => Change(s => Bound.Pinned = v ? s.Sections.FirstOrDefault(x => x.Visible && x.DockId == Bound.Id)?.Id : null)));
+        _content.Children.Add(Ui.Words(L.T("Para fijar una pestaña concreta, usa la chincheta de la barra abierta. Una vez fijada, cambia su tamaño arrastrando los bordes; doble clic en un borde lo restablece."), 13.5, "GlassSoft"));
+        Head(Bound.Id == "main" ? L.T("Qué se ve en reposo") : L.T("Qué más se ve en reposo"), Bound.Shape switch { DockShape.Line => L.T("Con la forma de línea no se muestra nada."), DockShape.Drop => L.T("En la gota cabe solo el primero."), _ => null });
         var on = Bound.Widgets;
-        foreach (var (kind, name) in Widgets.All.OrderBy(w => on.Contains(w.Kind) ? on.IndexOf(w.Kind) : 100))
+        foreach (var (kind, plain) in Widgets.All.OrderBy(w => on.Contains(w.Kind) ? on.IndexOf(w.Kind) : 100))
         {
+            var name = L.T(plain);
             var at = on.IndexOf(kind);
             var toggle = Toggle(name, at >= 0, v => Change(_ => { if (v) Bound.Widgets.Add(kind); else Bound.Widgets.Remove(kind); }, rebuild: true));
             if (at < 0) { _content.Children.Add(toggle); continue; }
             void Shift(int by) => Change(_ => { Bound.Widgets.RemoveAt(at); Bound.Widgets.Insert(at + by, kind); }, rebuild: true);
-            var up = Ui.IconPress(Ui.UpIcon, $"Poner {name} antes", () => Shift(-1));
-            var down = Ui.IconPress(Ui.DownIcon, $"Poner {name} después", () => Shift(1));
+            var up = Ui.IconPress(Ui.UpIcon, L.F($"Poner {name} antes"), () => Shift(-1));
+            var down = Ui.IconPress(Ui.DownIcon, L.F($"Poner {name} después"), () => Shift(1));
             (up.IsEnabled, down.IsEnabled) = (at > 0, at < on.Count - 1);
             down.Margin = new Thickness(0, 0, 12, 0);
             foreach (var b in new[] { down, up }) DockPanel.SetDock(b, Dock.Right);
@@ -218,11 +221,12 @@ public sealed class Personalize : GlassDialog
             _content.Children.Add(new DockPanel { Children = { toggle, down, up, label } });
         }
 
-        Head("Estilo de la hora");
+        Head(L.T("Estilo de la hora"));
         var clocks = new WrapPanel();
         var (ink, soft) = ((Brush)Resources["GlassInk"], (Brush)Resources["GlassSoft"]);
-        foreach (var (style, name) in Widgets.Clocks)
+        foreach (var (style, plain) in Widgets.Clocks)
         {
+            var name = L.T(plain);
             var chosen = _hub.Settings.Clock.Style == style;
             var words = Ui.Words(name, 12.5, chosen ? "GlassInk" : "GlassSoft");
             (words.HorizontalAlignment, words.Margin) = (HorizontalAlignment.Center, new Thickness(0, 0, 0, 8));
@@ -232,27 +236,27 @@ public sealed class Personalize : GlassDialog
             var card = new Border { Width = 124, Height = 96, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1.5), Child = new DockPanel { Children = { words, clock } } };
             card.Paint(Border.BackgroundProperty, "GlassFill");
             if (chosen) card.Paint(Border.BorderBrushProperty, "GlassInk");
-            var pick = Ui.Press(card, "Hora " + name, () => Change(s => s.Clock.Style = style, rebuild: true), "TileButton");
+            var pick = Ui.Press(card, L.F($"Hora {name}"), () => Change(s => s.Clock.Style = style, rebuild: true), "TileButton");
             pick.Margin = new Thickness(0, 0, 9, 9);
             clocks.Children.Add(pick);
         }
         _content.Children.Add(clocks);
-        _content.Children.Add(Toggle("Formato de 12 horas", _hub.Settings.Clock.TwelveHour, v => Change(s => s.Clock.TwelveHour = v, rebuild: true)));
+        _content.Children.Add(Toggle(L.T("Formato de 12 horas"), _hub.Settings.Clock.TwelveHour, v => Change(s => s.Clock.TwelveHour = v, rebuild: true)));
 
         var city = _hub.Settings.Weather.City;
-        Head("Ciudad del clima", city is null ? "Escribe tu ciudad y elígela en la lista." : $"Ahora: {Named(city)}");
+        Head(L.T("Ciudad del clima"), city is null ? L.T("Escribe tu ciudad y elígela en la lista.") : L.F($"Ahora: {Named(city)}"));
         var box = new TextBox { Style = Ui.Look("GlassBox") };
-        AutomationProperties.SetName(box, "Buscar ciudad");
+        AutomationProperties.SetName(box, L.T("Buscar ciudad"));
         var results = new StackPanel();
-        var find = Ui.Press("Buscar", "Buscar ciudad", () => _ = FindCityAsync(box, results));
+        var find = Ui.Press(L.T("Buscar"), L.T("Buscar ciudad"), () => _ = FindCityAsync(box, results));
         (find.Height, find.Padding, find.Margin) = (42, new Thickness(16, 0, 16, 0), new Thickness(8, 0, 0, 0));
         find.Paint(BackgroundProperty, "GlassFill2").Paint(ForegroundProperty, "GlassInk");
         DockPanel.SetDock(find, Dock.Right);
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = FindCityAsync(box, results); };
         _content.Children.Add(new DockPanel { Children = { find, box } });
         _content.Children.Add(results);
-        Head("Grados");
-        _content.Children.Add(Row([("Celsius", false), ("Fahrenheit", true)], _hub.Settings.Weather.Fahrenheit, v => Change(s => s.Weather.Fahrenheit = v), "Grados"));
+        Head(L.T("Grados"));
+        _content.Children.Add(Row([("Celsius", false), ("Fahrenheit", true)], _hub.Settings.Weather.Fahrenheit, v => Change(s => s.Weather.Fahrenheit = v), L.T("Grados")));
     }
 
     private static string Named(CityPlace city) => string.Join(", ", new[] { city.Name, city.Region, city.Country }.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct());
@@ -261,12 +265,12 @@ public sealed class Personalize : GlassDialog
     {
         if (box.Text.Trim() is not { Length: > 1 } text) return;
         results.Children.Clear();
-        results.Children.Add(Ui.Words("Buscando…", 14, "GlassSoft"));
+        results.Children.Add(Ui.Words(L.T("Buscando…"), 14, "GlassSoft"));
         List<CityPlace>? cities = null;
         try { cities = await _desk.Pulse.Client.FindCityAsync(text); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { }
         results.Children.Clear();
-        if (cities is not { Count: > 0 }) { results.Children.Add(Ui.Words(cities is null ? "No se pudo conectar. Inténtalo de nuevo." : "No apareció esa ciudad. Revisa cómo está escrita.", 14, "GlassSoft")); return; }
+        if (cities is not { Count: > 0 }) { results.Children.Add(Ui.Words(cities is null ? L.T("No se pudo conectar. Inténtalo de nuevo.") : L.T("No apareció esa ciudad. Revisa cómo está escrita."), 14, "GlassSoft")); return; }
         foreach (var city in cities)
         {
             var row = Quiet(Named(city), () => Change(s =>
@@ -282,30 +286,30 @@ public sealed class Personalize : GlassDialog
     private void GlassPage()
     {
         var look = _hub.Settings.Glass;
-        Head("Estilo");
-        _content.Children.Add(Row([("Claro", "claro"), ("Prisma", "prisma"), ("Niebla", "niebla"), ("Humo", "humo"), ("Sólido", "solido")], look.Style, v => Change(s => s.Glass.Apply(v), rebuild: true), "Estilo", 13.5));
+        Head(L.T("Estilo"));
+        _content.Children.Add(Row([(L.T("Claro"), "claro"), (L.T("Prisma"), "prisma"), (L.T("Niebla"), "niebla"), (L.T("Humo"), "humo"), (L.T("Sólido"), "solido")], look.Style, v => Change(s => s.Glass.Apply(v), rebuild: true), L.T("Estilo"), 13.5));
         var about = Ui.Words(look.Style switch
         {
-            "claro" => "Vidrio limpio: se ve tu fondo tal cual, también si se mueve, y el borde lo curva.",
-            "prisma" => "Como una lente gruesa: el borde dobla mucho y separa los colores.",
-            "niebla" => "Vidrio esmerilado: blanquecino y difuso.",
-            "humo" => "Vidrio oscuro que deja entrever el fondo.",
-            _ => "Un color liso, sin transparencia.",
+            "claro" => L.T("Vidrio limpio: se ve tu fondo tal cual, también si se mueve, y el borde lo curva."),
+            "prisma" => L.T("Como una lente gruesa: el borde dobla mucho y separa los colores."),
+            "niebla" => L.T("Vidrio esmerilado: blanquecino y difuso."),
+            "humo" => L.T("Vidrio oscuro que deja entrever el fondo."),
+            _ => L.T("Un color liso, sin transparencia."),
         }, 13.5, "GlassSoft");
         about.Margin = new Thickness(2, 8, 0, 0);
         _content.Children.Add(about);
-        Range("Transparencia", 100 - look.Tint, 0, 100, " %", v => Change(s => s.Glass.Tint = 100 - v));
-        Range("Brillo", look.Bright, 0, 100, " %", v => Change(s => s.Glass.Bright = v));
-        Range("Desenfoque", look.Blur, 0, 40, " px", v => Change(s => s.Glass.Blur = v));
-        Range("Curvatura del borde", look.Refraction, 0, 100, " %", v => Change(s => s.Glass.Refraction = v));
-        Range("Arcoíris del borde", look.Prism, 0, 100, " %", v => Change(s => s.Glass.Prism = v));
-        Range("Luz del borde", look.Rim, 0, 120, " %", v => Change(s => s.Glass.Rim = v));
-        Range("Sombra", look.Shadow, 0, 100, " %", v => Change(s => s.Glass.Shadow = v));
-        Range("Redondez", look.Round, 20, 100, " %", v => Change(s => s.Glass.Round = v));
-        Head("Movimiento", _hub.Settings.Animations ? null : "Las animaciones están apagadas en Uso.");
-        _content.Children.Add(Row([("Sereno", GlassMotion.Calm), ("Líquido", GlassMotion.Liquid), ("Elástico", GlassMotion.Elastic)], look.Motion, v => Change(s => s.Glass.Motion = v), "Movimiento"));
-        Head("Color", look.Tint < 10 ? "Se nota al bajar la transparencia." : look.Color == GlassColor.Wallpaper ? "Toma el tono de tu fondo de pantalla." : null);
-        _content.Children.Add(Row([("Del fondo", GlassColor.Wallpaper), ("Neutro", GlassColor.Neutral), ("Propio", GlassColor.Custom)], look.Color, v => Change(s => s.Glass.Color = v, rebuild: true), "Color"));
+        Range(L.T("Transparencia"), 100 - look.Tint, 0, 100, " %", v => Change(s => s.Glass.Tint = 100 - v));
+        Range(L.T("Brillo"), look.Bright, 0, 100, " %", v => Change(s => s.Glass.Bright = v));
+        Range(L.T("Desenfoque"), look.Blur, 0, 40, " px", v => Change(s => s.Glass.Blur = v));
+        Range(L.T("Curvatura del borde"), look.Refraction, 0, 100, " %", v => Change(s => s.Glass.Refraction = v));
+        Range(L.T("Arcoíris del borde"), look.Prism, 0, 100, " %", v => Change(s => s.Glass.Prism = v));
+        Range(L.T("Luz del borde"), look.Rim, 0, 120, " %", v => Change(s => s.Glass.Rim = v));
+        Range(L.T("Sombra"), look.Shadow, 0, 100, " %", v => Change(s => s.Glass.Shadow = v));
+        Range(L.T("Redondez"), look.Round, 20, 100, " %", v => Change(s => s.Glass.Round = v));
+        Head(L.T("Movimiento"), _hub.Settings.Animations ? null : L.T("Las animaciones están apagadas en Uso."));
+        _content.Children.Add(Row([(L.T("Sereno"), GlassMotion.Calm), (L.T("Líquido"), GlassMotion.Liquid), (L.T("Elástico"), GlassMotion.Elastic)], look.Motion, v => Change(s => s.Glass.Motion = v), L.T("Movimiento")));
+        Head(L.T("Color"), look.Tint < 10 ? L.T("Se nota al bajar la transparencia.") : look.Color == GlassColor.Wallpaper ? L.T("Toma el tono de tu fondo de pantalla.") : null);
+        _content.Children.Add(Row([(L.T("Del fondo"), GlassColor.Wallpaper), (L.T("Neutro"), GlassColor.Neutral), (L.T("Propio"), GlassColor.Custom)], look.Color, v => Change(s => s.Glass.Color = v, rebuild: true), L.T("Color")));
         if (look.Color == GlassColor.Custom)
         {
             var swatches = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
@@ -314,13 +318,13 @@ public sealed class Personalize : GlassDialog
                 var chosen = string.Equals(look.Custom, hex, StringComparison.OrdinalIgnoreCase);
                 var dot = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = Ui.Brush((Color)ColorConverter.ConvertFromString(hex)), BorderThickness = new Thickness(chosen ? 3 : 1) };
                 dot.Paint(Border.BorderBrushProperty, chosen ? "GlassInk" : "GlassFill2");
-                var pick = Ui.Press(dot, "Color " + hex, () => Change(s => s.Glass.Custom = hex, rebuild: true), "TileButton");
+                var pick = Ui.Press(dot, L.F($"Color {hex}"), () => Change(s => s.Glass.Custom = hex, rebuild: true), "TileButton");
                 pick.Margin = new Thickness(0, 0, 7, 0);
                 swatches.Children.Add(pick);
             }
             _content.Children.Add(swatches);
             var box = new TextBox { Text = look.Custom, Style = Ui.Look("GlassBox"), Width = 130, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0), MaxLength = 7 };
-            AutomationProperties.SetName(box, "Color en hexadecimal");
+            AutomationProperties.SetName(box, L.T("Color en hexadecimal"));
             box.TextChanged += (_, _) =>
             {
                 if (box.Text.Length == 7 && box.Text[0] == '#' && int.TryParse(box.Text.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out _)) Change(s => s.Glass.Custom = box.Text);
@@ -331,13 +335,13 @@ public sealed class Personalize : GlassDialog
 
     private void Sections()
     {
-        Head("Cómo se ven las pestañas");
-        _content.Children.Add(Row([("Nombres", SignLook.Name), ("Iconos", SignLook.Icon), ("Ambos", SignLook.Both)], _hub.Settings.TabLook, v => Change(s => s.TabLook = v), "Pestañas con"));
+        Head(L.T("Cómo se ven las pestañas"));
+        _content.Children.Add(Row([(L.T("Nombres"), SignLook.Name), (L.T("Iconos"), SignLook.Icon), (L.T("Ambos"), SignLook.Both)], _hub.Settings.TabLook, v => Change(s => s.TabLook = v), L.T("Pestañas con")));
         var all = _hub.Settings.Sections.ToList();
-        Head("Dentro del hub", "Se abren juntas, como pestañas de la misma barra. El menú ⋯ de cada una tiene su orden y sus opciones.");
+        Head(L.T("Dentro del hub"), L.T("Se abren juntas, como pestañas de la misma barra. El menú ⋯ de cada una tiene su orden y sus opciones."));
         foreach (var section in all.Where(x => x.DockId == "main")) Line(section);
         Button added = null!;
-        added = Quiet("Nueva pestaña", () =>
+        added = Quiet(L.T("Nueva pestaña"), () =>
         {
             var menu = Ui.Menu();
             Menus.Kinds(menu, (kind, name) => { _hub.EditLayout(s => Layout.AddSection(s, name, kind: kind)); Build(); });
@@ -345,14 +349,14 @@ public sealed class Personalize : GlassDialog
         });
         _content.Children.Add(added);
         var apart = all.Where(x => x.DockId != "main").ToList();
-        Head("Aparte, en su propia barra", apart.Count > 0 ? "Cada una está sola en el escritorio, con su lugar y su aspecto." : "Ninguna todavía. Saca una del hub para tenerla sola en el escritorio.");
+        Head(L.T("Aparte, en su propia barra"), apart.Count > 0 ? L.T("Cada una está sola en el escritorio, con su lugar y su aspecto.") : L.T("Ninguna todavía. Saca una del hub para tenerla sola en el escritorio."));
         foreach (var section in apart) Line(section);
         foreach (var error in _hub.ItemErrors.Take(4)) { var words = Ui.Words(error, 13.5, "GlassSoft"); words.Margin = new Thickness(0, 10, 0, 0); _content.Children.Add(words); }
 
         void Line(HubSection section)
         {
             var box = new TextBox { Text = section.Name, Style = Ui.Look("GlassBox") };
-            AutomationProperties.SetName(box, "Nombre de la pestaña");
+            AutomationProperties.SetName(box, L.T("Nombre de la pestaña"));
             void Rename()
             {
                 if (box.Text.Trim() is { Length: > 0 } name && name != section.Name) _hub.EditLayout(_ => section.Name = name);
@@ -365,12 +369,12 @@ public sealed class Personalize : GlassDialog
                 if (!v && _hub.Settings.Sections.Count(s => s.Visible) == 1) { Build(); return; }
                 _hub.EditLayout(_ => section.Visible = v);
             });
-            AutomationProperties.SetName(visible, $"Mostrar {section.Name}");
+            AutomationProperties.SetName(visible, L.F($"Mostrar {section.Name}"));
             visible.Margin = new Thickness(10, 0, 0, 0);
-            var up = Ui.IconPress(Ui.UpIcon, "Mover antes", () => { _hub.EditLayout(s => Menus.Step(s, section, -1)); Build(); });
-            var down = Ui.IconPress(Ui.DownIcon, "Mover después", () => { _hub.EditLayout(s => Menus.Step(s, section, 1)); Build(); });
+            var up = Ui.IconPress(Ui.UpIcon, L.T("Mover antes"), () => { _hub.EditLayout(s => Menus.Step(s, section, -1)); Build(); });
+            var down = Ui.IconPress(Ui.DownIcon, L.T("Mover después"), () => { _hub.EditLayout(s => Menus.Step(s, section, 1)); Build(); });
             Button more = null!;
-            more = Ui.IconPress(Ui.MoreIcon, $"Más opciones de {section.Name}", () =>
+            more = Ui.IconPress(Ui.MoreIcon, L.F($"Más opciones de {section.Name}"), () =>
             {
                 var menu = Menus.Section(_desk, section);
                 menu.Closed += (_, _) => Dispatcher.BeginInvoke(Build);
@@ -385,10 +389,10 @@ public sealed class Personalize : GlassDialog
             row.Children.Add(box);
             _content.Children.Add(row);
 
-            var move = Small(alone ? "Meter en el hub" : "Sacar del hub", section, () => { Menus.Place(_hub, section, !alone); Build(); });
+            var move = Small(alone ? L.T("Meter en el hub") : L.T("Sacar del hub"), section, () => { Menus.Place(_hub, section, !alone); Build(); });
             move.IsEnabled = Menus.CanLeave(_hub, section);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(24, 0, 0, 8), Children = { move } };
-            if (alone) actions.Children.Add(Small("Lugar y tamaño", section, () => { _scroller.ScrollToTop(); Go(section.DockId, "lugar"); }));
+            if (alone) actions.Children.Add(Small(L.T("Lugar y tamaño"), section, () => { _scroller.ScrollToTop(); Go(section.DockId, "lugar"); }));
             _content.Children.Add(actions);
         }
 
@@ -403,20 +407,22 @@ public sealed class Personalize : GlassDialog
     private void Use()
     {
         var s = _hub.Settings;
-        Head("Cómo se abre");
-        _content.Children.Add(Row([("Al pasar el cursor", false), ("Con un clic", true)], s.OpenOnClick, v => Change(x => x.OpenOnClick = v), "Cómo se abre"));
-        Head("General");
-        _content.Children.Add(Toggle("Abrir con Windows", _hub.StartsWithWindows, v => _hub.StartsWithWindows = v));
-        _content.Children.Add(Toggle("Animaciones", s.Animations, v => Change(x => x.Animations = v)));
-        _content.Children.Add(Toggle("Buscar carátulas que falten en internet", s.AutoCovers, v => { Change(x => x.AutoCovers = v); if (v) _ = _hub.CompleteCoversAsync(); }));
-        var note = Ui.Words("Solo se envía el título del juego a las tiendas de Steam y Microsoft.", 13.5, "GlassSoft");
+        Head(L.T("Cómo se abre"));
+        _content.Children.Add(Row([(L.T("Al pasar el cursor"), false), (L.T("Con un clic"), true)], s.OpenOnClick, v => Change(x => x.OpenOnClick = v), L.T("Cómo se abre")));
+        Head(L.T("Idioma"));
+        _content.Children.Add(Row(L.All.Select(l => (l.Name, l.Code)).Prepend((L.T("El de Windows"), L.Auto)), s.Language ?? L.Code, _desk.Speak, L.T("Idioma"), 14, 3));
+        Head(L.T("General"));
+        _content.Children.Add(Toggle(L.T("Abrir con Windows"), _hub.StartsWithWindows, v => _hub.StartsWithWindows = v));
+        _content.Children.Add(Toggle(L.T("Animaciones"), s.Animations, v => Change(x => x.Animations = v)));
+        _content.Children.Add(Toggle(L.T("Buscar carátulas que falten en internet"), s.AutoCovers, v => { Change(x => x.AutoCovers = v); if (v) _ = _hub.CompleteCoversAsync(); }));
+        var note = Ui.Words(L.T("Solo se envía el título del juego a las tiendas de Steam y Microsoft."), 13.5, "GlassSoft");
         _content.Children.Add(note);
-        Head("Atajos");
-        _content.Children.Add(Ui.Words((Desk.SearchKeyWorks ? "Ctrl + Alt + Espacio: buscar en todo" : "Ctrl + Alt + Espacio lo usa otro programa") + "\n" + (Desk.LibraryKeyWorks ? "Ctrl + Alt + G: biblioteca de juegos" : "Ctrl + Alt + G lo usa otro programa"), 14.5, "GlassSoft"));
-        Head("Más");
-        _content.Children.Add(Quiet("Repetir la guía de inicio", () => { Close(); _desk.Welcome(); }));
-        _content.Children.Add(Quiet("Abrir la biblioteca de juegos", () => { Close(); _desk.OpenLibrary(); }));
-        _content.Children.Add(Quiet("Restablecer el aspecto", () => Ask.Confirm(_desk, "¿Restablecer el aspecto?", "Vuelven el lugar, el cristal y los widgets del principio. Tus pestañas y juegos se conservan.", "Restablecer", () =>
+        Head(L.T("Atajos"));
+        _content.Children.Add(Ui.Words((Desk.SearchKeyWorks ? L.T("Ctrl + Alt + Espacio: buscar en todo") : L.T("Ctrl + Alt + Espacio lo usa otro programa")) + "\n" + (Desk.LibraryKeyWorks ? L.T("Ctrl + Alt + G: biblioteca de juegos") : L.T("Ctrl + Alt + G lo usa otro programa")), 14.5, "GlassSoft"));
+        Head(L.T("Más"));
+        _content.Children.Add(Quiet(L.T("Repetir la guía de inicio"), () => { Close(); _desk.Welcome(); }));
+        _content.Children.Add(Quiet(L.T("Abrir la biblioteca de juegos"), () => { Close(); _desk.OpenLibrary(); }));
+        _content.Children.Add(Quiet(L.T("Restablecer el aspecto"), () => Ask.Confirm(_desk, L.T("¿Restablecer el aspecto?"), L.T("Vuelven el lugar, el cristal y los widgets del principio. Tus pestañas y juegos se conservan."), L.T("Restablecer"), () =>
         {
             Change(x =>
             {
@@ -425,6 +431,6 @@ public sealed class Personalize : GlassDialog
                 x.Docks[i] = new DockConfig { Id = "main" };
             }, rebuild: true);
         })));
-        _content.Children.Add(Quiet("Cerrar Desktop Hub", Application.Current.Shutdown));
+        _content.Children.Add(Quiet(L.T("Cerrar Desktop Hub"), Application.Current.Shutdown));
     }
 }

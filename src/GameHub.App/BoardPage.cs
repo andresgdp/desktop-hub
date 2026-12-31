@@ -48,18 +48,18 @@ public sealed class BoardPage : BarPage
         _drawing.Strokes.StrokesChanged += OnStrokes;
         _drawing.EraserShape = new EllipseStylusShape(14, 14);
 
-        _empty = Ui.Words("Guarda una nota o una clave, o dibuja lo que quieras.", 15, "GlassSoft");
+        _empty = Ui.Words(L.T("Guarda una nota o una clave, o dibuja lo que quieras."), 15, "GlassSoft");
         (_empty.HorizontalAlignment, _empty.VerticalAlignment, _empty.IsHitTestVisible) = (HorizontalAlignment.Center, VerticalAlignment.Center, false);
         _surface = new Grid { HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = true, Background = Brushes.Transparent, Children = { _empty, _cards, _drawing } };
         _view = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _surface, Focusable = false };
         // The scroll bar lies over the sheet instead of making it narrower.
         _view.Style = Ui.Look("OverScroll");
 
-        _undoButton = Ui.IconPress(Ui.UndoIcon, "Deshacer", Undo, 36, 20);
-        _redoButton = Ui.IconPress(Ui.RedoIcon, "Rehacer", Redo, 36, 20);
-        (_undoButton.ToolTip, _redoButton.ToolTip) = ("Deshacer (Ctrl+Z)", "Rehacer (Ctrl+Mayús+Z)");
-        _noteButton = Named(Ui.NoteIcon, "Nota", () => AddCard(CardKind.Note));
-        _keyButton = Named(Ui.KeyIcon, "Clave", () => AddCard(CardKind.Key));
+        _undoButton = Ui.IconPress(Ui.UndoIcon, L.T("Deshacer"), Undo, 36, 20);
+        _redoButton = Ui.IconPress(Ui.RedoIcon, L.T("Rehacer"), Redo, 36, 20);
+        (_undoButton.ToolTip, _redoButton.ToolTip) = (L.T("Deshacer (Ctrl+Z)"), L.T("Rehacer (Ctrl+Mayús+Z)"));
+        _noteButton = Named(Ui.NoteIcon, L.T("Nota"), L.T("Añadir nota"), () => AddCard(CardKind.Note));
+        _keyButton = Named(Ui.KeyIcon, L.T("Clave"), L.T("Añadir clave"), () => AddCard(CardKind.Key));
         var right = new StackPanel { Orientation = Orientation.Horizontal, Children = { _undoButton, _redoButton, _noteButton, _keyButton } };
         DockPanel.SetDock(right, Dock.Right);
         var head = new Border { Height = Bar_, Padding = new Thickness(10, 7, 10, 7), BorderThickness = new Thickness(0, 0, 0, 1), Child = new DockPanel { LastChildFill = false, Children = { right, _tools, _pens } } }.Paint(BorderBrushProperty, "GlassFill");
@@ -90,18 +90,18 @@ public sealed class BoardPage : BarPage
 
     public override string Hint => _tool switch
     {
-        Tool.Pen => "Dibuja en cualquier parte, también sobre las notas",
-        Tool.Eraser => "Pasa sobre un trazo para borrarlo",
-        _ => _data.Cards.Count > 0 ? "Arrastra una tarjeta por su parte de arriba" : "",
+        Tool.Pen => L.T("Dibuja en cualquier parte, también sobre las notas"),
+        Tool.Eraser => L.T("Pasa sobre un trazo para borrarlo"),
+        _ => _data.Cards.Count > 0 ? L.T("Arrastra una tarjeta por su parte de arriba") : "",
     };
 
     // ---- Tools ----
 
-    private static Button Named(string glyph, string text, Action click)
+    private static Button Named(string glyph, string text, string name, Action click)
     {
         var icon = Ui.Icon(glyph, 20);
         icon.Margin = new Thickness(0, 0, 7, 0);
-        var button = Ui.Press(new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center } } }, "Añadir " + text.ToLowerInvariant(), click);
+        var button = Ui.Press(new StackPanel { Orientation = Orientation.Horizontal, Children = { icon, new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center } } }, name, click);
         (button.Height, button.Padding, button.Margin, button.FontSize) = (36, new Thickness(12, 0, 14, 0), new Thickness(6, 0, 0, 0), 14.5);
         Ui.SetRound(button, new CornerRadius(18));
         return button.Paint(BackgroundProperty, "GlassFill").Paint(Control.ForegroundProperty, "GlassInk");
@@ -111,12 +111,12 @@ public sealed class BoardPage : BarPage
     {
         _tool = tool;
         _tools.Children.Clear();
-        foreach (var (kind, glyph, name) in new[] { (Tool.Move, Ui.PointerIcon, "Mover y escribir"), (Tool.Pen, Ui.PenIcon, "Dibujar"), (Tool.Eraser, Ui.EraserIcon, "Borrar trazos") })
+        foreach (var (kind, glyph, name) in new[] { (Tool.Move, Ui.PointerIcon, L.T("Mover y escribir")), (Tool.Pen, Ui.PenIcon, L.T("Dibujar")), (Tool.Eraser, Ui.EraserIcon, L.T("Borrar trazos")) })
         {
             var on = kind == tool;
             var button = Ui.IconPress(glyph, name, () => { Use(kind); Bar.Describe(); }, 36, 21);
             button.Margin = new Thickness(0, 0, 4, 0);
-            AutomationProperties.SetItemStatus(button, on ? "Seleccionada" : "");
+            AutomationProperties.SetItemStatus(button, on ? L.T("Seleccionada") : "");
             if (on) button.Paint(BackgroundProperty, "GlassInk").Paint(Control.ForegroundProperty, "GlassOnInk");
             _tools.Children.Add(button);
         }
@@ -124,13 +124,13 @@ public sealed class BoardPage : BarPage
         _pens.Children.Clear();
         if (tool == Tool.Pen)
         {
-            foreach (var (hex, name) in Inks) _pens.Children.Add(Dot(hex, "Tinta: " + name, _ink == hex, () => { _ink = hex; Use(Tool.Pen); }));
-            foreach (var (thick, name) in new[] { (false, "Trazo fino"), (true, "Trazo grueso") })
+            foreach (var (hex, name) in Inks) _pens.Children.Add(Dot(hex, L.F($"Tinta: {L.T(name)}"), _ink == hex, () => { _ink = hex; Use(Tool.Pen); }));
+            foreach (var (thick, name) in new[] { (false, L.T("Trazo fino")), (true, L.T("Trazo grueso")) })
             {
                 var line = new Border { Width = 18, Height = thick ? 6 : 2.5, CornerRadius = new CornerRadius(3) }.Paint(BackgroundProperty, "GlassInk");
                 var button = Ui.Press(line, name, () => { _thick = thick; Use(Tool.Pen); });
                 (button.Width, button.Height, button.ToolTip, button.Margin) = (34, 36, name, new Thickness(thick ? 0 : 8, 0, 0, 0));
-                AutomationProperties.SetItemStatus(button, _thick == thick ? "Seleccionado" : "");
+                AutomationProperties.SetItemStatus(button, _thick == thick ? L.T("Seleccionado") : "");
                 if (_thick == thick) button.Paint(BackgroundProperty, "GlassFill2");
                 _pens.Children.Add(button);
             }
@@ -158,7 +158,7 @@ public sealed class BoardPage : BarPage
         if (chosen) ring.Paint(BorderBrushProperty, "GlassInk");
         var button = Ui.Press(ring, name, click, "TileButton");
         (button.Width, button.Height, button.ToolTip) = (32, 36, name);
-        AutomationProperties.SetItemStatus(button, chosen ? "Seleccionado" : "");
+        AutomationProperties.SetItemStatus(button, chosen ? L.T("Seleccionado") : "");
         return button;
     }
 
@@ -325,7 +325,7 @@ public sealed class BoardPage : BarPage
         TakeOff(card);
         Remember(() => PutBack(card, at), () => TakeOff(card));
         Changed();
-        Bar.Say(card.Kind == CardKind.Key ? "Clave borrada. Puedes deshacerlo" : "Nota borrada. Puedes deshacerlo");
+        Bar.Say(card.Kind == CardKind.Key ? L.T("Clave borrada. Puedes deshacerlo") : L.T("Nota borrada. Puedes deshacerlo"));
     }
 
     private Border Card(BoardCard card, bool fresh = false)
@@ -337,9 +337,9 @@ public sealed class BoardPage : BarPage
         Canvas.SetLeft(box, card.X);
         Canvas.SetTop(box, card.Y);
 
-        var close = Ui.IconPress(Ui.CloseIcon, card.Kind == CardKind.Key ? "Borrar clave" : "Borrar nota", () => Remove(card), 28, 15);
+        var close = Ui.IconPress(Ui.CloseIcon, card.Kind == CardKind.Key ? L.T("Borrar clave") : L.T("Borrar nota"), () => Remove(card), 28, 15);
         Button color = null!;
-        color = Ui.IconPress(Ui.MoreIcon, "Color de la tarjeta", () =>
+        color = Ui.IconPress(Ui.MoreIcon, L.T("Color de la tarjeta"), () =>
         {
             var menu = Ui.Menu();
             foreach (var (hex, name) in Papers) menu.Item(name, () => { var before = (card.X, card.Y, card.Width, card.Color); card.Color = hex; box.Background = Ui.Brush(Of(hex)); RememberLook(card, before); Changed(); }, ticked: card.Color == hex);
@@ -392,7 +392,7 @@ public sealed class BoardPage : BarPage
 
     private FrameworkElement NoteBody(BoardCard card, Border box)
     {
-        var (place, text) = Field(card.Text, "Escribe una nota", 15, lines: true);
+        var (place, text) = Field(card.Text, L.T("Escribe una nota"), 15, lines: true);
         text.TextChanged += (_, _) => { card.Text = text.Text; Hub.NotesChanged(); };
         box.Resources["First"] = text;
         return place;
@@ -403,16 +403,16 @@ public sealed class BoardPage : BarPage
         var secret = Secret.Unlock(card.Locked);
         Button see = null!;
         var open = fresh || secret is "";
-        var (name, title) = Field(card.Title, "¿De qué es?", 15, lines: false);
+        var (name, title) = Field(card.Title, L.T("¿De qué es?"), 15, lines: false);
         title.FontWeight = FontWeights.Medium;
         title.TextChanged += (_, _) => { card.Title = title.Text; Name(); Hub.NotesChanged(); };
         box.Resources["First"] = title;
 
-        var (place, text) = Field(secret ?? "", "Pega aquí la clave", 14.5, lines: true);
+        var (place, text) = Field(secret ?? "", L.T("Pega aquí la clave"), 14.5, lines: true);
         text.AcceptsReturn = false;
         text.FontFamily = new FontFamily("Consolas");
         text.TextChanged += (_, _) => { card.Locked = Secret.Lock(text.Text); Hub.NotesChanged(); };
-        var dots = Ui.Words(secret is null ? "No se puede leer en este PC" : "••••••••••", secret is null ? 13 : 16);
+        var dots = Ui.Words(secret is null ? L.T("No se puede leer en este PC") : "••••••••••", secret is null ? 13 : 16);
         dots.VerticalAlignment = VerticalAlignment.Center;
         dots.Margin = new Thickness(3, 0, 0, 0);
 
@@ -420,12 +420,12 @@ public sealed class BoardPage : BarPage
         {
             (place.Visibility, dots.Visibility) = open ? (Visibility.Visible, Visibility.Collapsed) : (Visibility.Collapsed, Visibility.Visible);
             see.Content = Ui.Icon(open ? Ui.HideIcon : Ui.SeeIcon, 19);
-            see.ToolTip = open ? "Ocultar" : "Ver o cambiar";
+            see.ToolTip = open ? L.T("Ocultar") : L.T("Ver o cambiar");
             Name();
         }
-        void Name() => AutomationProperties.SetName(see, $"{(open ? "Ocultar" : "Ver o cambiar")} la clave {card.Title}".TrimEnd());
-        see = Ui.IconPress(Ui.SeeIcon, "Ver", () => { open = !open; Show(); }, 32, 19);
-        var copy = Ui.IconPress(Ui.CopyIcon, "Copiar la clave", () => Copy(text.Text), 32, 18);
+        void Name() => AutomationProperties.SetName(see, (open ? L.F($"Ocultar la clave {card.Title}") : L.F($"Ver o cambiar la clave {card.Title}")).TrimEnd());
+        see = Ui.IconPress(Ui.SeeIcon, L.T("Ver"), () => { open = !open; Show(); }, 32, 19);
+        var copy = Ui.IconPress(Ui.CopyIcon, L.T("Copiar la clave"), () => Copy(text.Text), 32, 18);
         Show();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { see, copy } };
         DockPanel.SetDock(buttons, Dock.Right);
@@ -436,14 +436,14 @@ public sealed class BoardPage : BarPage
 
     private void Copy(string secret)
     {
-        if (secret.Length == 0) { Bar.Say("Todavía no hay ninguna clave que copiar"); return; }
+        if (secret.Length == 0) { Bar.Say(L.T("Todavía no hay ninguna clave que copiar")); return; }
         var data = new DataObject();
         data.SetText(secret);
         // Windows leaves it out of the clipboard history and does not send it to other devices.
         data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4]));
         data.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[4]));
         data.SetData("CanUploadToCloudClipboard", new MemoryStream(new byte[4]));
-        try { Clipboard.SetDataObject(data, copy: true); Bar.Say("Clave copiada"); }
-        catch (COMException) { Bar.Say("Otro programa está usando el portapapeles. Inténtalo de nuevo"); }
+        try { Clipboard.SetDataObject(data, copy: true); Bar.Say(L.T("Clave copiada")); }
+        catch (COMException) { Bar.Say(L.T("Otro programa está usando el portapapeles. Inténtalo de nuevo")); }
     }
 }

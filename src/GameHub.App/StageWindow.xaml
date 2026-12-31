@@ -39,12 +39,12 @@
             <DockPanel LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Grid Width="260" Margin="0,0,12,0">
-                        <TextBox x:Name="Search" Height="44" TextChanged="OnSearch" AutomationProperties.Name="Buscar juegos"/>
-                        <TextBlock x:Name="SearchHint" Text="Buscar" Foreground="{StaticResource InkSoft}" FontSize="15" Margin="14,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        <TextBox x:Name="Search" Height="44" TextChanged="OnSearch" AutomationProperties.Name="{local:Say 'Buscar juegos'}"/>
+                        <TextBlock x:Name="SearchHint" Text="{local:Say 'Buscar'}" Foreground="{StaticResource InkSoft}" FontSize="15" Margin="14,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
                     </Grid>
-                    <Button Style="{StaticResource IconButton}" Content="&#xE710;" Margin="0,0,8,0" ToolTip="Añadir juego" AutomationProperties.Name="Añadir juego" Click="OnAdd"/>
-                    <Button Style="{StaticResource IconButton}" Content="&#xE713;" Margin="0,0,8,0" ToolTip="Ajustes" AutomationProperties.Name="Ajustes" Click="OnSettings"/>
-                    <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="Cerrar (Esc)" AutomationProperties.Name="Cerrar" Click="OnDismiss"/>
+                    <Button Style="{StaticResource IconButton}" Content="&#xE710;" Margin="0,0,8,0" ToolTip="{local:Say 'Añadir juego'}" AutomationProperties.Name="{local:Say 'Añadir juego'}" Click="OnAdd"/>
+                    <Button Style="{StaticResource IconButton}" Content="&#xE713;" Margin="0,0,8,0" ToolTip="{local:Say 'Ajustes'}" AutomationProperties.Name="{local:Say 'Ajustes'}" Click="OnSettings"/>
+                    <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{local:Say 'Cerrar (Esc)'}" AutomationProperties.Name="{local:Say 'Cerrar'}" Click="OnDismiss"/>
                 </StackPanel>
                 <WrapPanel x:Name="Tabs" VerticalAlignment="Center"/>
             </DockPanel>
@@ -57,14 +57,14 @@
                 <StackPanel Orientation="Horizontal">
                     <Button x:Name="Play" Style="{StaticResource PlayButton}" Click="OnPlay"/>
                     <Button x:Name="Favorite" Style="{StaticResource IconButton}" Width="56" Height="56" FontSize="20" Margin="12,0,0,0" Click="OnFavorite"/>
-                    <Button x:Name="Edit" Style="{StaticResource QuietButton}" Height="56" Margin="12,0,0,0" Content="Editar" Click="OnEdit"/>
+                    <Button x:Name="Edit" Style="{StaticResource QuietButton}" Height="56" Margin="12,0,0,0" Content="{local:Say 'Editar'}" Click="OnEdit"/>
                 </StackPanel>
                 <TextBlock x:Name="Message" FontSize="15" Foreground="{StaticResource Ink}" Margin="0,16,0,0" TextWrapping="Wrap" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Assertive"/>
             </StackPanel>
             <StackPanel x:Name="Empty" Grid.Row="1" Grid.RowSpan="2" VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="Collapsed">
                 <TextBlock x:Name="EmptyText" Style="{StaticResource PanelTitle}" FontSize="34"/>
-                <Button x:Name="EmptyAction" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Content="Mostrar todos los juegos" Click="OnShowAll"/>
+                <Button x:Name="EmptyAction" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Content="{local:Say 'Mostrar todos los juegos'}" Click="OnShowAll"/>
             </StackPanel>
             <local:Rail x:Name="Rail" Grid.Row="2" Margin="0,0,-64,0"/>
         </Grid>

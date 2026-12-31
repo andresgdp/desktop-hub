@@ -20,20 +20,20 @@ public sealed class CoverPicker : GlassDialog
     private readonly TextBlock _status = Ui.Words("", 14, "GlassSoft");
     private CancellationTokenSource? _search;
 
-    public CoverPicker(Desk desk, HubGame game) : base(desk, "Elegir carátula", 660, 640)
+    public CoverPicker(Desk desk, HubGame game) : base(desk, L.T("Elegir carátula"), 660, 640)
     {
         (_hub, _game) = (desk.Hub, game);
         _title = new TextBox { Text = game.Title, Style = Ui.Look("GlassBox") };
-        AutomationProperties.SetName(_title, "Título del juego");
+        AutomationProperties.SetName(_title, L.T("Título del juego"));
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _title.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = SearchAsync(); };
-        var find = Filled("Buscar", () => _ = SearchAsync());
+        var find = Filled(L.T("Buscar"), () => _ = SearchAsync());
         find.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(find, Dock.Right);
         var top = new DockPanel { Children = { find, _title } };
         _status.Margin = new Thickness(2, 10, 0, 10);
-        var file = Quiet("Usar una imagen mía…", () => { if (Menus.PickImage() is { } path) { _hub.Edit(_game.Id, o => o.Cover = path); Close(); } });
-        var none = Quiet("Quitar la carátula", () => { _hub.Edit(_game.Id, o => o.Cover = null); Close(); });
+        var file = Quiet(L.T("Usar una imagen mía…"), () => { if (Menus.PickImage() is { } path) { _hub.Edit(_game.Id, o => o.Cover = path); Close(); } });
+        var none = Quiet(L.T("Quitar la carátula"), () => { _hub.Edit(_game.Id, o => o.Cover = null); Close(); });
         none.IsEnabled = _hub.Data.Overrides.GetValueOrDefault(game.Id)?.Cover is not null;
         var bottom = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Children = { file, none } };
         DockPanel.SetDock(top, Dock.Top);
@@ -64,14 +64,14 @@ public sealed class CoverPicker : GlassDialog
         _search?.Cancel();
         var token = (_search = new CancellationTokenSource()).Token;
         _results.Children.Clear();
-        _status.Text = "Buscando en las tiendas de Steam y Microsoft…";
+        _status.Text = L.T("Buscando en las tiendas de Steam y Microsoft…");
         List<CoverChoice> found;
         try { found = await _hub.CoverChoicesAsync(_title.Text.Trim(), token); }
         catch (OperationCanceledException) { return; }
         if (token.IsCancellationRequested) return;
         _status.Text = found.Count == 0
-            ? "No apareció ninguna. Prueba con el título en inglés o más corto, o revisa tu conexión."
-            : "Haz clic en la que más te guste.";
+            ? L.T("No apareció ninguna. Prueba con el título en inglés o más corto, o revisa tu conexión.")
+            : L.T("Haz clic en la que más te guste.");
         foreach (var choice in found) _results.Children.Add(Card(choice));
     }
 
@@ -98,15 +98,15 @@ public sealed class CoverPicker : GlassDialog
     private async Task UseAsync(CoverChoice choice)
     {
         IsEnabled = false;
-        _status.Text = "Guardando…";
+        _status.Text = L.T("Guardando…");
         try
         {
             if (await _hub.UseCoverAsync(_game, choice)) { Close(); return; }
-            _status.Text = "Esa imagen no se pudo descargar. Prueba con otra.";
+            _status.Text = L.T("Esa imagen no se pudo descargar. Prueba con otra.");
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
         {
-            _status.Text = "No se pudo descargar. Comprueba tu conexión y vuelve a intentarlo.";
+            _status.Text = L.T("No se pudo descargar. Comprueba tu conexión y vuelve a intentarlo.");
         }
         IsEnabled = true;
     }

@@ -42,7 +42,7 @@ public static partial class SectionScanner
             // By hand goes first so a path that is also in a folder counts as added by hand.
             foreach (var entry in section.Items)
             {
-                if (Normalize(entry) is not { } path) errors.Add($"Ruta no válida: {entry}");
+                if (Normalize(entry) is not { } path) errors.Add(L.F($"Ruta no válida: {entry}"));
                 else if (seen.Add(path)) Add(path, section, byHand: true);
             }
 
@@ -59,7 +59,7 @@ public static partial class SectionScanner
             try { items.Add(Read(path, section.Id, byHand)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException or COMException or ArgumentException)
             {
-                errors.Add($"No se pudo leer {Path.GetFileName(path)}: {e.Message}");
+                errors.Add(L.F($"No se pudo leer {Path.GetFileName(path)}: {e.Message}"));
                 // What the user put there stays visible even when it cannot be inspected.
                 if (byHand) items.Add(Bare(path, section.Id) with { AddedByHand = true });
             }
@@ -72,7 +72,7 @@ public static partial class SectionScanner
         {
             if (Normalize(folder) is null || !Directory.Exists(folder))
             {
-                errors.Add($"No se encuentra la carpeta: {folder}");
+                errors.Add(L.F($"No se encuentra la carpeta: {folder}"));
                 return [];
             }
             return new DirectoryInfo(Path.GetFullPath(folder)).EnumerateFileSystemInfos()
@@ -85,7 +85,7 @@ public static partial class SectionScanner
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException or ArgumentException)
         {
-            errors.Add($"No se pudo leer la carpeta {folder}: {e.Message}");
+            errors.Add(L.F($"No se pudo leer la carpeta {folder}: {e.Message}"));
             return [];
         }
     }

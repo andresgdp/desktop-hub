@@ -20,7 +20,7 @@ public sealed class LibraryScanner
         var errors = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        if (!Directory.Exists(paths.GamesFolder)) errors.Add($"Games folder not found: {paths.GamesFolder}");
+        if (!Directory.Exists(paths.GamesFolder)) errors.Add(L.F($"No se encuentra la carpeta: {paths.GamesFolder}"));
 
         foreach (var detector in _detectors)
         {

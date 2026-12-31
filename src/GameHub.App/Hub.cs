@@ -32,6 +32,7 @@ public sealed class Hub
     {
         _store = store;
         Data = store.Load();
+        L.Use(Settings.Language);
         Notes = store.LoadNotes();
         Layout.Ensure(Settings);
         _notesSoon.Tick += (_, _) => SaveNotes();
@@ -63,7 +64,15 @@ public sealed class Hub
     public event Action<string>? Notified;
 
     public string GamesFolder => Settings.GamesFolder
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Juegos");
+        ?? DefaultGamesFolder();
+
+    private static string DefaultGamesFolder()
+    {
+        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        // A folder that is already in use does not stop counting because the language changes.
+        var names = L.Everywhere("Juegos").Prepend(L.T("Juegos")).Select(n => Path.Combine(desktop, n)).ToList();
+        return names.FirstOrDefault(Directory.Exists) ?? names[0];
+    }
 
     public bool IsRunning(string id) => _clock.Running.Contains(id);
     public void Notify(string message) => Notified?.Invoke(message);
@@ -144,7 +153,7 @@ public sealed class Hub
         try { _store.Save(Data); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Notify($"No se pudieron guardar los cambios: {e.Message}");
+            Notify(L.F($"No se pudieron guardar los cambios: {e.Message}"));
         }
     }
 
@@ -163,7 +172,7 @@ public sealed class Hub
         try { _store.SaveNotes(Notes); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Notify($"No se pudieron guardar las notas: {e.Message}");
+            Notify(L.F($"No se pudieron guardar las notas: {e.Message}"));
         }
     }
 
@@ -181,6 +190,12 @@ public sealed class Hub
         change(Data.OverrideFor(id));
         Save();
         Rebuild();
+    }
+
+    public void Speak(string language)
+    {
+        L.Use(language);
+        EditLayout(s => { s.Language = language; Layout.Translate(s); });
     }
 
     public void ChangeSettings(Action<HubSettings> change)
@@ -214,7 +229,7 @@ public sealed class Hub
     {
         if (IsRunning(game.Id))
         {
-            Notify($"{game.Title} ya está abierto.");
+            Notify(L.F($"{game.Title} ya está abierto."));
             return;
         }
         if (GameLauncher.Launch(game) is { } error)

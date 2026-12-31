@@ -32,9 +32,9 @@ public abstract class BarPage : Border
             Bar.Listen();
             box.Focus();
             var menu = Ui.Menu();
-            menu.Item("Cortar", box.Cut, box.SelectionLength > 0);
-            menu.Item("Copiar", box.Copy, box.SelectionLength > 0);
-            menu.Item("Pegar", box.Paste);
+            menu.Item(L.T("Cortar"), box.Cut, box.SelectionLength > 0);
+            menu.Item(L.T("Copiar"), box.Copy, box.SelectionLength > 0);
+            menu.Item(L.T("Pegar"), box.Paste);
             Bar.Pop(menu, box);
         };
     }

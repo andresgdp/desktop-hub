@@ -13,7 +13,9 @@ public sealed class WeatherClient(HttpClient http)
     public async Task<List<CityPlace>> FindCityAsync(string text, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(text)) return [];
-        var url = "https://geocoding-api.open-meteo.com/v1/search?count=6&language=es&format=json&name="
+        var url = "https://geocoding-api.open-meteo.com/v1/search?count=6&format=json&language="
+            // The service does not know every language of the hub.
+            + (L.Code is "zh" or "ja" ? "en" : L.Code) + "&name="
             + Uri.EscapeDataString(text.Trim());
 
         return await ReadAsync(url, root => !root.TryGetProperty("results", out var results)

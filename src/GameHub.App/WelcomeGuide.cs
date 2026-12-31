@@ -30,22 +30,22 @@ public sealed class WelcomeGuide : GlassDialog
     private string _filter = "";
     private int _step, _covers;
 
-    public WelcomeGuide(Desk desk) : base(desk, "Guía de inicio", 720, 700)
+    public WelcomeGuide(Desk desk) : base(desk, L.T("Guía de inicio"), 720, 700)
     {
         (_desk, _hub) = (desk, desk.Hub);
         _steps =
         [
-            (Hello, "Tu escritorio, en una barra", "En menos de dos minutos dejas a mano tus juegos, programas y documentos."),
-            (Games, "Tus juegos", "Los de Steam, Epic y Riot aparecen solos. Los demás se leen de una carpeta con sus accesos directos, o se añaden uno a uno."),
-            (Programs, "Programas de acceso rápido", "Marca los que usas a menudo. Irán juntos en la pestaña Programas."),
-            (Folders, "Documentos y carpetas", "Cada carpeta que marques será una pestaña con lo que tenga dentro. Tus archivos no se mueven."),
-            (Notes, "Notas y tareas", "Dos pestañas para escribir sin abrir otro programa."),
-            (Ready, "Todo listo", "Elige dónde va la barra. Lo demás se cambia cuando quieras en Personalizar."),
+            (Hello, L.T("Tu escritorio, en una barra"), L.T("En menos de dos minutos dejas a mano tus juegos, programas y documentos.")),
+            (Games, L.T("Tus juegos"), L.T("Los de Steam, Epic y Riot aparecen solos. Los demás se leen de una carpeta con sus accesos directos, o se añaden uno a uno.")),
+            (Programs, L.T("Programas de acceso rápido"), L.T("Marca los que usas a menudo. Irán juntos en la pestaña Programas.")),
+            (Folders, L.T("Documentos y carpetas"), L.T("Cada carpeta que marques será una pestaña con lo que tenga dentro. Tus archivos no se mueven.")),
+            (Notes, L.T("Notas y tareas"), L.T("Dos pestañas para escribir sin abrir otro programa.")),
+            (Ready, L.T("Todo listo"), L.T("Elige dónde va la barra. Lo demás se cambia cuando quieras en Personalizar.")),
         ];
 
-        _skip = Big("Saltar la guía", Close);
-        _back = Big("Atrás", () => Go(_step - 1));
-        _next = Big("Siguiente", Next);
+        _skip = Big(L.T("Saltar la guía"), Close);
+        _back = Big(L.T("Atrás"), () => Go(_step - 1));
+        _next = Big(L.T("Siguiente"), Next);
         _next.Paint(BackgroundProperty, "GlassInk").Paint(ForegroundProperty, "GlassOnInk");
         _next.MinWidth = 132;
         _skip.Margin = new Thickness(-20, 0, 0, 0);
@@ -88,7 +88,7 @@ public sealed class WelcomeGuide : GlassDialog
         _step = Math.Clamp(step, 0, _steps.Length - 1);
         var (make, title, text) = _steps[_step];
         for (var i = 0; i < _marks.Children.Count; i++) ((Border)_marks.Children[i]).Paint(BackgroundProperty, i <= _step ? "GlassInk" : "GlassFill2");
-        AutomationProperties.SetName(_marks, $"Paso {_step + 1} de {_steps.Length}");
+        AutomationProperties.SetName(_marks, L.F($"Paso {_step + 1} de {_steps.Length}"));
         _head.Children.Clear();
         _head.Children.Add(Ui.Words(title, 27, weight: FontWeights.Medium));
         var words = Ui.Words(text, 15.5, "GlassSoft");
@@ -96,7 +96,7 @@ public sealed class WelcomeGuide : GlassDialog
         _head.Children.Add(words);
         _back.Visibility = _step == 0 ? Visibility.Collapsed : Visibility.Visible;
         _skip.Visibility = _step == _steps.Length - 1 ? Visibility.Collapsed : Visibility.Visible;
-        var label = _step == 0 ? "Empezar" : _step == _steps.Length - 1 ? "Terminar" : "Siguiente";
+        var label = _step == 0 ? L.T("Empezar") : _step == _steps.Length - 1 ? L.T("Terminar") : L.T("Siguiente");
         _next.Content = label;
         AutomationProperties.SetName(_next, label);
         Show(make());
@@ -134,10 +134,10 @@ public sealed class WelcomeGuide : GlassDialog
             words.Margin = new Thickness(0, 3, 0, 0);
             rows.Children.Add(new DockPanel { Margin = new Thickness(0, 6, 0, 18), Children = { plate, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Words(title, 16.5, weight: FontWeights.Medium), words } } } });
         }
-        Row(Ui.PointerIcon, "Pasa el cursor por la barra", "En reposo solo muestra la hora. Al acercarte se abre con tus pestañas.");
-        Row(Ui.PlusIcon, "Arrastra lo que quieras", "Suelta archivos, programas o carpetas sobre una pestaña para añadirlos.");
-        Row(Ui.SearchIcon, "Busca en todo", "Con Ctrl + Alt + Espacio, desde cualquier programa.");
-        Row(Ui.TuneIcon, "Hazla tuya", "Lugar, tamaño, cristal y widgets se cambian en Personalizar.");
+        Row(Ui.PointerIcon, L.T("Pasa el cursor por la barra"), L.T("En reposo solo muestra la hora. Al acercarte se abre con tus pestañas."));
+        Row(Ui.PlusIcon, L.T("Arrastra lo que quieras"), L.T("Suelta archivos, programas o carpetas sobre una pestaña para añadirlos."));
+        Row(Ui.SearchIcon, L.T("Busca en todo"), L.T("Con Ctrl + Alt + Espacio, desde cualquier programa."));
+        Row(Ui.TuneIcon, L.T("Hazla tuya"), L.T("Lugar, tamaño, cristal y widgets se cambian en Personalizar."));
         return rows;
     }
 
@@ -153,34 +153,34 @@ public sealed class WelcomeGuide : GlassDialog
         var panel = new StackPanel();
         var games = _hub.Games.Where(g => !g.IsUtility && !g.Hidden).ToList();
         var waiting = !_hub.Scanned || _scanning;
-        var count = Ui.Words(waiting ? "Buscando juegos…" : games.Count switch { 0 => "Todavía no hay juegos", 1 => "1 juego encontrado", _ => $"{games.Count} juegos encontrados" }, 17, weight: FontWeights.Medium);
+        var count = Ui.Words(waiting ? L.T("Buscando juegos…") : games.Count switch { 0 => L.T("Todavía no hay juegos"), 1 => L.T("1 juego encontrado"), _ => L.F($"{games.Count} juegos encontrados") }, 17, weight: FontWeights.Medium);
         AutomationProperties.SetLiveSetting(count, AutomationLiveSetting.Polite);
         panel.Children.Add(count);
-        var from = string.Join("   ", games.GroupBy(g => g.Platform).OrderByDescending(g => g.Count()).Select(g => $"{(g.Key == GamePlatform.Standalone ? "Otros" : Text.Platform(g.Key))}: {g.Count()}"));
+        var from = string.Join("   ", games.GroupBy(g => g.Platform).OrderByDescending(g => g.Count()).Select(g => $"{(g.Key == GamePlatform.Standalone ? L.T("Otros") : Text.Platform(g.Key))}: {g.Count()}"));
         if (from.Length > 0) { var words = Ui.Words(from, 14.5, "GlassSoft"); words.Margin = new Thickness(0, 4, 0, 0); panel.Children.Add(words); }
 
         var covers = new WrapPanel { Height = 126, Margin = new Thickness(0, 16, 0, 0), ClipToBounds = true };
         foreach (var game in games.OrderBy(g => g.Artwork.Cover is null).Take(7)) covers.Children.Add(Cover(game, stamp));
         if (games.Count > 0) panel.Children.Add(covers);
 
-        var folder = Ui.Words(_hub.GamesFolder + (Directory.Exists(_hub.GamesFolder) ? "" : "  (no existe todavía)"), 14.5, "GlassSoft");
+        var folder = Ui.Words(_hub.GamesFolder + (Directory.Exists(_hub.GamesFolder) ? "" : "  " + L.T("(no existe todavía)")), 14.5, "GlassSoft");
         (folder.TextWrapping, folder.TextTrimming, folder.ToolTip) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, _hub.GamesFolder);
         folder.Margin = new Thickness(0, 3, 0, 12);
-        panel.Children.Add(Heading("Carpeta de juegos sueltos", 20));
+        panel.Children.Add(Heading(L.T("Carpeta de juegos sueltos"), 20));
         panel.Children.Add(folder);
         panel.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Children =
             {
-                Quiet("Elegir carpeta…", () => { if (Menus.PickFolder(Directory.Exists(_hub.GamesFolder) ? _hub.GamesFolder : null) is { } chosen) _ = UseFolderAsync(chosen); }),
-                Quiet("Añadir un juego…", () => { foreach (var file in Menus.PickFiles(Menus.ProgramFiles) ?? []) _hub.AddManual(Menus.TitleOf(file), file, null); _ = _hub.CompleteCoversAsync(); }),
+                Quiet(L.T("Elegir carpeta…"), () => { if (Menus.PickFolder(Directory.Exists(_hub.GamesFolder) ? _hub.GamesFolder : null) is { } chosen) _ = UseFolderAsync(chosen); }),
+                Quiet(L.T("Añadir un juego…"), () => { foreach (var file in Menus.PickFiles(Menus.ProgramFiles) ?? []) _hub.AddManual(Menus.TitleOf(file), file, null); _ = _hub.CompleteCoversAsync(); }),
             },
         });
-        var online = Toggle("Buscar carátulas que falten en internet", _hub.Settings.AutoCovers, v => { _hub.ChangeSettings(s => s.AutoCovers = v); if (v) _ = _hub.CompleteCoversAsync(); });
+        var online = Toggle(L.T("Buscar carátulas que falten en internet"), _hub.Settings.AutoCovers, v => { _hub.ChangeSettings(s => s.AutoCovers = v); if (v) _ = _hub.CompleteCoversAsync(); });
         online.Margin = new Thickness(0, 14, 0, 0);
         panel.Children.Add(online);
-        panel.Children.Add(Ui.Words("Solo se envía el título del juego a las tiendas de Steam y Microsoft.", 13.5, "GlassSoft"));
+        panel.Children.Add(Ui.Words(L.T("Solo se envía el título del juego a las tiendas de Steam y Microsoft."), 13.5, "GlassSoft"));
         return Scroller(panel);
     }
 
@@ -224,10 +224,10 @@ public sealed class WelcomeGuide : GlassDialog
         var tiles = new WrapPanel();
         var count = Ui.Words("", 14.5, "GlassSoft");
         var box = new TextBox { Style = Ui.Look("GlassBox"), Text = _filter };
-        AutomationProperties.SetName(box, "Filtrar programas");
-        var hint = Ui.Words("Filtrar programas", 15, "GlassSoft");
+        AutomationProperties.SetName(box, L.T("Filtrar programas"));
+        var hint = Ui.Words(L.T("Filtrar programas"), 15, "GlassSoft");
         (hint.IsHitTestVisible, hint.VerticalAlignment, hint.Margin) = (false, VerticalAlignment.Center, new Thickness(15, 0, 0, 0));
-        var other = Quiet("Elegir otro…", () =>
+        var other = Quiet(L.T("Elegir otro…"), () =>
         {
             foreach (var file in Menus.PickFiles(Menus.ProgramFiles) ?? [])
             {
@@ -254,10 +254,10 @@ public sealed class WelcomeGuide : GlassDialog
             var wanted = Library.Fold(_filter.Trim());
             foreach (var program in _ownPrograms.Select(p => new FoundProgram(Menus.TitleOf(p), p, true)).Concat(_found ?? []))
                 if (Library.Fold(program.Title).Contains(wanted, StringComparison.Ordinal)) tiles.Children.Add(ProgramTile(program, Count));
-            if (tiles.Children.Count == 0) tiles.Children.Add(Ui.Words(_found is null ? "Buscando programas…" : "No hay ninguno con ese nombre. Usa «Elegir otro» para buscarlo tú.", 15, "GlassSoft"));
+            if (tiles.Children.Count == 0) tiles.Children.Add(Ui.Words(_found is null ? L.T("Buscando programas…") : L.T("No hay ninguno con ese nombre. Usa «Elegir otro» para buscarlo tú."), 15, "GlassSoft"));
             Count();
         }
-        void Count() => count.Text = _programs.Count switch { 0 => "Ninguno marcado. También puedes añadirlos después.", 1 => "1 marcado", _ => $"{_programs.Count} marcados" };
+        void Count() => count.Text = _programs.Count switch { 0 => L.T("Ninguno marcado. También puedes añadirlos después."), 1 => L.T("1 marcado"), _ => L.F($"{_programs.Count} marcados") };
     }
 
     private ToggleButton ProgramTile(FoundProgram program, Action changed)
@@ -284,12 +284,12 @@ public sealed class WelcomeGuide : GlassDialog
         static string Of(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
         (string, string, string)[] all =
         [
-            ("Documentos", Of(Environment.SpecialFolder.MyDocuments), "documento"),
-            ("Descargas", Path.Combine(Of(Environment.SpecialFolder.UserProfile), "Downloads"), "carpeta"),
-            ("Escritorio", Of(Environment.SpecialFolder.DesktopDirectory), "pantalla"),
-            ("Imágenes", Of(Environment.SpecialFolder.MyPictures), "camara"),
-            ("Música", Of(Environment.SpecialFolder.MyMusic), "musica"),
-            ("Vídeos", Of(Environment.SpecialFolder.MyVideos), "camara"),
+            (L.T("Documentos"), Of(Environment.SpecialFolder.MyDocuments), "documento"),
+            (L.T("Descargas"), Path.Combine(Of(Environment.SpecialFolder.UserProfile), "Downloads"), "carpeta"),
+            (L.T("Escritorio"), Of(Environment.SpecialFolder.DesktopDirectory), "pantalla"),
+            (L.T("Imágenes"), Of(Environment.SpecialFolder.MyPictures), "camara"),
+            (L.T("Música"), Of(Environment.SpecialFolder.MyMusic), "musica"),
+            (L.T("Vídeos"), Of(Environment.SpecialFolder.MyVideos), "camara"),
         ];
         return all.Where(f => Directory.Exists(f.Item2));
     }
@@ -307,9 +307,9 @@ public sealed class WelcomeGuide : GlassDialog
         foreach (var (name, path, sign) in AllFolders())
         {
             var shown = WelcomePlan.Shows(_hub.Settings, path);
-            rows.Children.Add(Choice(Signs.All.First(s => s.Id == sign).Data, name, shown ? "Ya tiene su pestaña" : path, shown || _folders.Contains(path), v => { if (v) _folders.Add(path); else _folders.Remove(path); }, !shown));
+            rows.Children.Add(Choice(Signs.All.First(s => s.Id == sign).Data, name, shown ? L.T("Ya tiene su pestaña") : path, shown || _folders.Contains(path), v => { if (v) _folders.Add(path); else _folders.Remove(path); }, !shown));
         }
-        var other = Quiet("Elegir otra carpeta…", () =>
+        var other = Quiet(L.T("Elegir otra carpeta…"), () =>
         {
             if (Menus.PickFolder() is not { } folder) return;
             if (!KnownFolders().Any(f => string.Equals(f.Path, folder, StringComparison.OrdinalIgnoreCase)) && !_ownFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) _ownFolders.Add(folder);
@@ -325,9 +325,9 @@ public sealed class WelcomeGuide : GlassDialog
     {
         var rows = new StackPanel();
         bool board = WelcomePlan.Has(_hub.Settings, SectionKind.Board), tasks = WelcomePlan.Has(_hub.Settings, SectionKind.Tasks);
-        rows.Children.Add(Choice(Signs.All.First(s => s.Id == "tablero").Data, "Tablero", board ? "Ya tienes uno" : "Notas, claves y dibujos, colocados donde quieras.", board || _board, v => _board = v, !board));
-        rows.Children.Add(Choice(Signs.All.First(s => s.Id == "tareas").Data, "Tareas", tasks ? "Ya tienes una lista" : "Lo que toca hoy, para ir marcándolo. Lo pendiente pasa solo al día siguiente.", tasks || _tasks, v => _tasks = v, !tasks));
-        var note = Ui.Words("Las claves se guardan cifradas con tu cuenta de Windows y nada de esto sale de tu PC. Puedes crear más tableros y listas con el botón + de la barra.", 14.5, "GlassSoft");
+        rows.Children.Add(Choice(Signs.All.First(s => s.Id == "tablero").Data, L.T("Tablero"), board ? L.T("Ya tienes uno") : L.T("Notas, claves y dibujos, colocados donde quieras."), board || _board, v => _board = v, !board));
+        rows.Children.Add(Choice(Signs.All.First(s => s.Id == "tareas").Data, L.T("Tareas"), tasks ? L.T("Ya tienes una lista") : L.T("Lo que toca hoy, para ir marcándolo. Lo pendiente pasa solo al día siguiente."), tasks || _tasks, v => _tasks = v, !tasks));
+        var note = Ui.Words(L.T("Las claves se guardan cifradas con tu cuenta de Windows y nada de esto sale de tu PC. Puedes crear más tableros y listas con el botón + de la barra."), 14.5, "GlassSoft");
         note.Margin = new Thickness(0, 10, 0, 0);
         rows.Children.Add(note);
         return rows;
@@ -338,28 +338,28 @@ public sealed class WelcomeGuide : GlassDialog
         var rows = new StackPanel();
         var main = _hub.Settings.Docks.First(d => d.Id == "main");
         var grid = new UniformGrid { Rows = 1 };
-        foreach (var (name, edge) in new[] { ("Abajo", DockEdge.Bottom), ("Arriba", DockEdge.Top), ("Izquierda", DockEdge.Left), ("Derecha", DockEdge.Right) })
+        foreach (var (name, edge) in new[] { (L.T("Abajo"), DockEdge.Bottom), (L.T("Arriba"), DockEdge.Top), (L.T("Izquierda"), DockEdge.Left), (L.T("Derecha"), DockEdge.Right) })
         {
             var option = new RadioButton { Content = name, GroupName = "place", Style = Ui.Look("Segment"), IsChecked = main.Edge == edge };
-            AutomationProperties.SetName(option, "Lugar de la barra: " + name);
+            AutomationProperties.SetName(option, L.F($"Lugar de la barra: {name}"));
             option.Click += (_, _) => _hub.ChangeSettings(_ => main.Edge = edge);
             grid.Children.Add(option);
         }
-        rows.Children.Add(Heading("Lugar de la barra", 0));
+        rows.Children.Add(Heading(L.T("Lugar de la barra"), 0));
         rows.Children.Add(new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(3), Margin = new Thickness(0, 8, 0, 14), Child = grid }.Paint(BackgroundProperty, "GlassFill"));
-        rows.Children.Add(Toggle("Abrir con Windows", _hub.StartsWithWindows, v => _hub.StartsWithWindows = v));
+        rows.Children.Add(Toggle(L.T("Abrir con Windows"), _hub.StartsWithWindows, v => _hub.StartsWithWindows = v));
 
         List<string> tabs = [];
-        if (_programs.Count > 0) tabs.Add(_programs.Count == 1 ? "Programas (1)" : $"Programas ({_programs.Count})");
+        if (_programs.Count > 0) tabs.Add($"{L.T("Programas")} ({_programs.Count})");
         tabs.AddRange(ChosenFolders().Select(f => f.Name));
-        if (_board && !WelcomePlan.Has(_hub.Settings, SectionKind.Board)) tabs.Add("Tablero");
-        if (_tasks && !WelcomePlan.Has(_hub.Settings, SectionKind.Tasks)) tabs.Add("Tareas");
-        rows.Children.Add(Heading("Pestañas que se añadirán", 16));
-        var list = Ui.Words(tabs.Count > 0 ? string.Join(", ", tabs) : "Ninguna por ahora. Se crean con el botón + de la barra.", 15, "GlassSoft");
+        if (_board && !WelcomePlan.Has(_hub.Settings, SectionKind.Board)) tabs.Add(L.T("Tablero"));
+        if (_tasks && !WelcomePlan.Has(_hub.Settings, SectionKind.Tasks)) tabs.Add(L.T("Tareas"));
+        rows.Children.Add(Heading(L.T("Pestañas que se añadirán"), 16));
+        var list = Ui.Words(tabs.Count > 0 ? string.Join(", ", tabs) : L.T("Ninguna por ahora. Se crean con el botón + de la barra."), 15, "GlassSoft");
         list.Margin = new Thickness(0, 4, 0, 0);
         rows.Children.Add(list);
-        rows.Children.Add(Heading("Para volver aquí", 20));
-        var again = Ui.Words("La guía se repite desde Personalizar > Uso.", 15, "GlassSoft");
+        rows.Children.Add(Heading(L.T("Para volver aquí"), 20));
+        var again = Ui.Words(L.T("La guía se repite desde Personalizar > Uso."), 15, "GlassSoft");
         again.Margin = new Thickness(0, 4, 0, 0);
         rows.Children.Add(again);
         return Scroller(rows);

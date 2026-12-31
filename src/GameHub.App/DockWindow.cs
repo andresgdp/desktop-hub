@@ -87,6 +87,7 @@ public sealed class DockWindow : Window
         (_desk, _hub, _id) = (desk, desk.Hub, id);
         (WindowStyle, AllowsTransparency, Background, ResizeMode, ShowInTaskbar, ShowActivated, Title) = (WindowStyle.None, true, null, ResizeMode.NoResize, false, false, "Desktop Hub");
         AllowDrop = true;
+        this.Speaking();
         Ui.Tone(Resources, false);
         _sheet.RenderTransform = _scroll;
         _tray.Children.Add(_sheet);
@@ -102,7 +103,7 @@ public sealed class DockWindow : Window
             else if (!_sizing && !Native.Hidden(_handle, Pixels(_a.Bounds))) Retake();
         };
         Content = _root;
-        AutomationProperties.SetName(_box, "Buscar en todo");
+        AutomationProperties.SetName(_box, L.T("Buscar en todo"));
 
         MouseMove += (_, e) =>
         {
@@ -708,28 +709,28 @@ public sealed class DockWindow : Window
         PaintTabs(tabs);
 
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = Upright ? new Thickness(0, 6 * s, 0, 0) : new Thickness(6 * s, 0, 0, 0) };
-        tools.Children.Add(Ui.IconPress(Ui.SearchIcon, "Buscar", BeginSearch, tall, 23 * s));
-        tools.Children.Add(Ui.IconPress(Ui.PlusIcon, "Añadir", () => Pop(Menus.Plus(_desk, Current, NewSection), _selector), tall, 23 * s));
+        tools.Children.Add(Ui.IconPress(Ui.SearchIcon, L.T("Buscar"), BeginSearch, tall, 23 * s));
+        tools.Children.Add(Ui.IconPress(Ui.PlusIcon, L.T("Añadir"), () => Pop(Menus.Plus(_desk, Current, NewSection), _selector), tall, 23 * s));
         // What belongs to the tab in view, apart from what belongs to the whole hub.
-        if (Current is { } shown) tools.Children.Add(Ui.IconPress(Ui.MoreIcon, "Opciones de " + shown.Name, () => Pop(Menus.Section(_desk, shown), _selector), tall, 23 * s));
+        if (Current is { } shown) tools.Children.Add(Ui.IconPress(Ui.MoreIcon, L.F($"Opciones de {shown.Name}"), () => Pop(Menus.Section(_desk, shown), _selector), tall, 23 * s));
         var pinned = Config.Pinned is not null;
-        var pin = Ui.IconPress(Ui.PinIcon, pinned ? "Dejar de mantener abierta" : "Mantener abierta", TogglePin, tall, 23 * s);
+        var pin = Ui.IconPress(Ui.PinIcon, pinned ? L.T("Dejar de mantener abierta") : L.T("Mantener abierta"), TogglePin, tall, 23 * s);
         if (pinned) pin.Paint(BackgroundProperty, "GlassFill2").Paint(ForegroundProperty, "GlassInk");
         tools.Children.Add(pin);
-        tools.Children.Add(Ui.IconPress(Ui.TuneIcon, "Personalizar el hub", () => _desk.Personalize(_id), tall, 23 * s));
+        tools.Children.Add(Ui.IconPress(Ui.TuneIcon, L.T("Personalizar el hub"), () => _desk.Personalize(_id), tall, 23 * s));
         var browse = new StackPanel { Orientation = tabs.Orientation, Margin = new Thickness(8 * s), HorizontalAlignment = Upright ? HorizontalAlignment.Stretch : HorizontalAlignment.Center, VerticalAlignment = Upright ? VerticalAlignment.Top : VerticalAlignment.Center, Children = { tabs, tools } };
         browse.Visibility = _searching ? Visibility.Hidden : Visibility.Visible;
 
         (_box.Parent as Panel)?.Children.Remove(_box);
         (_box.FontSize, _box.Height, _box.MinWidth) = (17 * s, tall, 120 * s);
-        var hint = Ui.Words("Buscar", 17 * s, "GlassSoft");
+        var hint = Ui.Words(L.T("Buscar"), 17 * s, "GlassSoft");
         (hint.VerticalAlignment, hint.IsHitTestVisible, hint.Margin) = (VerticalAlignment.Center, false, new Thickness(3, 0, 0, 0));
         hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
         _hint = hint;
         var glyph = Ui.Icon(Ui.SearchIcon, 23 * s);
         glyph.Paint(System.Windows.Documents.TextElement.ForegroundProperty, "GlassSoft");
         glyph.Margin = new Thickness(12 * s, 0, 10 * s, 0);
-        var close = Ui.IconPress(Ui.CloseIcon, "Cerrar la búsqueda", () => EndSearch(close: false), tall, 20 * s);
+        var close = Ui.IconPress(Ui.CloseIcon, L.T("Cerrar la búsqueda"), () => EndSearch(close: false), tall, 20 * s);
         DockPanel.SetDock(glyph, Dock.Left);
         DockPanel.SetDock(close, Dock.Right);
         var search = new DockPanel { Margin = new Thickness(8 * s), VerticalAlignment = Upright ? VerticalAlignment.Top : VerticalAlignment.Center, Children = { glyph, close, new Grid { Children = { hint, _box } } } };
@@ -747,7 +748,7 @@ public sealed class DockWindow : Window
             var current = (string)tab.Tag == _section;
             if (current) tab.Paint(BackgroundProperty, "GlassFill2").Paint(ForegroundProperty, "GlassInk");
             else { tab.Background = Brushes.Transparent; tab.ClearValue(ForegroundProperty); }
-            AutomationProperties.SetItemStatus(tab, current ? "Seleccionada" : "");
+            AutomationProperties.SetItemStatus(tab, current ? L.T("Seleccionada") : "");
         }
     }
 
@@ -762,14 +763,14 @@ public sealed class DockWindow : Window
         if (_open) Fill(animate: true);
     }
 
-    private void NewSection(SectionKind kind, string suggested) => Ask.Text(_desk, "Nueva pestaña", "¿Cómo se llama?", kind == SectionKind.Items ? "" : suggested, "Crear", name =>
+    private void NewSection(SectionKind kind, string suggested) => Ask.Text(_desk, L.T("Nueva pestaña"), L.T("¿Cómo se llama?"), kind == SectionKind.Items ? "" : suggested, L.T("Crear"), name =>
     {
         HubSection? added = null;
         _hub.EditLayout(s => added = Layout.AddSection(s, name, _id, kind));
         _section = added!.Id;
         Apply();
         SetOpen(true);
-        if (kind == SectionKind.Items) Say("Arrastra aquí archivos, programas o carpetas, o usa el botón +.");
+        if (kind == SectionKind.Items) Say(L.T("Arrastra aquí archivos, programas o carpetas, o usa el botón +."));
     });
 
     // ---- Tray ----
@@ -795,12 +796,12 @@ public sealed class DockWindow : Window
         }
         if (Current is not { } section || BarPage.Suits(section)) return [];
         if (section.Kind == SectionKind.Games)
-            return [.. Library.InSection(_hub.Games, section, _hub.Settings.Sort).Select(Of), new Tile("Biblioteca", "Todos los juegos a pantalla grande", Glyph: Ui.GridIcon)];
-        return [.. ItemLibrary.InSection(_hub.Items, section).Select(Of), new Tile("Añadir", "También puedes arrastrarlo aquí", Glyph: Ui.PlusIcon)];
+            return [.. Library.InSection(_hub.Games, section, _hub.Settings.Sort).Select(Of), new Tile(L.T("Biblioteca"), L.T("Todos los juegos a pantalla grande"), Glyph: Ui.GridIcon)];
+        return [.. ItemLibrary.InSection(_hub.Items, section).Select(Of), new Tile(L.T("Añadir"), L.T("También puedes arrastrarlo aquí"), Glyph: Ui.PlusIcon)];
     }
 
     private static Tile Of(HubGame g) => new(g.Title, "", Game: g);
-    private static Tile Of(HubItem i) => new(i.Title, i.Missing ? "No se encuentra" : i.IsFolder ? "Carpeta" : i.Look == ItemLook.Page ? Text.Day(i.Modified) : "", Item: i);
+    private static Tile Of(HubItem i) => new(i.Title, i.Missing ? L.T("No se encuentra") : i.IsFolder ? L.T("Carpeta") : i.Look == ItemLook.Page ? Text.Day(i.Modified) : "", Item: i);
 
     /// <summary>Puts the things of the section, or of the search, in the tray.</summary>
     private void Fill(bool animate)
@@ -933,8 +934,8 @@ public sealed class DockWindow : Window
             _ = DrawItemAsync(picture, item, new Size(_cell.W, boxH), s);
             if (item.Look == ItemLook.Page && !_searching)
             {
-                var copy = Ui.IconPress(Ui.CopyIcon, "Copiar " + item.Title, () => Copy(item), 32 * s, 18 * s);
-                (copy.Background, copy.Foreground, copy.ToolTip) = (Ui.Brush(Color.FromRgb(0x15, 0x17, 0x1C)), Brushes.White, "Copiar el archivo");
+                var copy = Ui.IconPress(Ui.CopyIcon, L.F($"Copiar {item.Title}"), () => Copy(item), 32 * s, 18 * s);
+                (copy.Background, copy.Foreground, copy.ToolTip) = (Ui.Brush(Color.FromRgb(0x15, 0x17, 0x1C)), Brushes.White, L.T("Copiar el archivo"));
                 (copy.HorizontalAlignment, copy.VerticalAlignment, copy.Visibility) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, Visibility.Hidden);
                 copy.Margin = new Thickness(0, 0, -5 * s, -5 * s);
                 button.MouseEnter += (_, _) => copy.Visibility = Visibility.Visible;
@@ -1150,15 +1151,15 @@ public sealed class DockWindow : Window
             {
                 game = _hub.Find(game.Id) ?? game;
                 var running = _hub.IsRunning(game.Id);
-                detail = Text.State(game, running) is { Length: > 0 } state ? state : game.Artwork.Cover is null ? "Clic derecho para elegir su carátula" : game.LastPlayed is null ? Text.Platform(game.Platform) : Text.Last(game.LastPlayed);
+                detail = Text.State(game, running) is { Length: > 0 } state ? state : game.Artwork.Cover is null ? L.T("Clic derecho para elegir su carátula") : game.LastPlayed is null ? Text.Platform(game.Platform) : Text.Last(game.LastPlayed);
             }
             _caption.Inlines.Add(tile.Title);
             if (detail.Length > 0) Soft((Upright ? "\n" : "   ") + detail);
         }
-        else if (_searching && _box.Text.Trim() is { Length: > 0 } text) Soft(_tiles.Count == 0 ? $"Nada coincide con «{text}»" : "");
-        else if (_searching) Soft("Escribe para buscar en todas las pestañas");
+        else if (_searching && _box.Text.Trim() is { Length: > 0 } text) Soft(_tiles.Count == 0 ? L.F($"Nada coincide con «{text}»") : "");
+        else if (_searching) Soft(L.T("Escribe para buscar en todas las pestañas"));
         else if (_page is not null) Soft(_page.Hint);
-        else if (Current is { Kind: SectionKind.Items } && _tiles.Count == 1) Soft(_hub.ItemErrors.Count > 0 ? "Está vacía o no se encuentra su carpeta" : "Arrastra aquí lo que quieras tener a mano");
+        else if (Current is { Kind: SectionKind.Items } && _tiles.Count == 1) Soft(_hub.ItemErrors.Count > 0 ? L.T("Está vacía o no se encuentra su carpeta") : L.T("Arrastra aquí lo que quieras tener a mano"));
 
         void Soft(string words) => _caption.Inlines.Add(new System.Windows.Documents.Run(words) { FontWeight = FontWeights.Normal, Foreground = (Brush)Resources["GlassSoft"] });
     }
@@ -1213,7 +1214,7 @@ public sealed class DockWindow : Window
 
     private async Task OpenAsync(HubItem item)
     {
-        Say($"Abriendo {item.Title}…");
+        Say(L.F($"Abriendo {item.Title}…"));
         // The shell can take its time with network paths and large programs.
         if (await Task.Run(() => ItemLauncher.Open(item)) is { } error) { Say(error); return; }
         await Task.Delay(700);
@@ -1234,23 +1235,23 @@ public sealed class DockWindow : Window
         try
         {
             Clipboard.SetFileDropList(new StringCollection { item.Path });
-            Say($"Copiado: {item.Title}. Pégalo donde lo necesites");
+            Say(L.F($"Copiado: {item.Title}. Pégalo donde lo necesites"));
         }
-        catch (COMException) { Say("Otro programa está usando el portapapeles. Inténtalo de nuevo"); }
+        catch (COMException) { Say(L.T("Otro programa está usando el portapapeles. Inténtalo de nuevo")); }
     }
 
     private void BarMenu()
     {
         var menu = Ui.Menu();
-        menu.Item("Buscar", BeginSearch);
-        Menus.Kinds(menu.Item("Nueva pestaña"), NewSection);
-        menu.Item("Abrir la biblioteca de juegos", () => _desk.OpenLibrary());
+        menu.Item(L.T("Buscar"), BeginSearch);
+        Menus.Kinds(menu.Item(L.T("Nueva pestaña")), NewSection);
+        menu.Item(L.T("Abrir la biblioteca de juegos"), () => _desk.OpenLibrary());
         if (_open && !_searching && Current is { } section && !BarPage.Suits(section)) Menus.SortBy(menu, _hub, section);
-        menu.Item("Volver a leer juegos y carpetas", () => { _ = _hub.RescanAsync(); _ = _hub.RescanItemsAsync(); });
+        menu.Item(L.T("Volver a leer juegos y carpetas"), () => { _ = _hub.RescanAsync(); _ = _hub.RescanItemsAsync(); });
         menu.Line();
-        menu.Item("Mantener abierta", TogglePin, ticked: _pinned);
-        menu.Item("Personalizar el hub…", () => _desk.Personalize(_id));
-        menu.Item("Cerrar Desktop Hub", Application.Current.Shutdown);
+        menu.Item(L.T("Mantener abierta"), TogglePin, ticked: _pinned);
+        menu.Item(L.T("Personalizar el hub…"), () => _desk.Personalize(_id));
+        menu.Item(L.T("Cerrar Desktop Hub"), Application.Current.Shutdown);
         Pop(menu, _root);
     }
 
@@ -1454,7 +1455,7 @@ public sealed class DockWindow : Window
         _hover.Stop();
         SetOpen(true);
         if (_bare) Stack();
-        if (Current is { } section && !_message.IsEnabled) Say($"Suelta para añadir a {section.Name}");
+        if (Current is { } section && !_message.IsEnabled) Say(L.F($"Suelta para añadir a {section.Name}"));
     }
 
     private void OnDrop(object sender, DragEventArgs e)

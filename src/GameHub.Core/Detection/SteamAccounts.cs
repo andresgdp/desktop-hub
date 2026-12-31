@@ -18,7 +18,7 @@ public static class SteamAccounts
             if (!File.Exists(file)) return [];
             return (Vdf.Parse(File.ReadAllText(file)).Find("users")?.Children ?? new Dictionary<string, VdfNode>())
                 .Where(u => long.TryParse(u.Key, out var id) && id > IndividualBase)
-                .Select(u => new SteamAccount((long.Parse(u.Key) - IndividualBase).ToString(), u.Value.GetString("PersonaName") ?? "Cuenta sin nombre"))
+                .Select(u => new SteamAccount((long.Parse(u.Key) - IndividualBase).ToString(), u.Value.GetString("PersonaName") ?? L.T("Cuenta sin nombre")))
                 .Where(a => File.Exists(Path.Combine(steamRoot, "userdata", a.Id, "config", "localconfig.vdf")))
                 .OrderBy(a => a.Name).ToList();
         }

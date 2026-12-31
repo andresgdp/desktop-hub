@@ -3,6 +3,7 @@
     <RootNamespace>GameHub.Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Languages\*.json" LogicalName="Languages.%(Filename)%(Extension)" />
     <!-- Only for the encryption of Windows; the app needs this framework anyway. -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
   </ItemGroup>

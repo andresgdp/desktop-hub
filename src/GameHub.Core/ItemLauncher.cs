@@ -5,7 +5,7 @@ namespace GameHub.Core;
 
 public static class ItemLauncher
 {
-    private const string NotFound = "No se encuentra el archivo. Puede que se haya movido o borrado.";
+    private static string NotFound => L.T("No se encuentra el archivo. Puede que se haya movido o borrado.");
 
     /// <summary>Opens the item with its default program. Returns null on success, or a message for the user.</summary>
     public static string? Open(HubItem item)
@@ -17,10 +17,10 @@ public static class ItemLauncher
         {
             if (!File.Exists(item.Path)) return NotFound;
             if (!item.AddedByHand && !SectionScanner.IsListed(item.Path))
-                return "Este tipo de archivo no se puede abrir desde aquí.";
+                return L.T("Este tipo de archivo no se puede abrir desde aquí.");
             // Opening a dead shortcut would make Windows show its own search dialog.
             if (item.Missing && Path.GetExtension(item.Path).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
-                return "El programa al que apunta este acceso directo ya no existe.";
+                return L.T("El programa al que apunta este acceso directo ya no existe.");
         }
 
         return Start(new ProcessStartInfo(item.Path)
@@ -34,7 +34,7 @@ public static class ItemLauncher
     public static string? OpenFolder(string folder) =>
         SectionScanner.Normalize(folder) is { } path && Directory.Exists(path)
             ? Start(new ProcessStartInfo(path) { UseShellExecute = true })
-            : $"No se encuentra la carpeta {folder}";
+            : L.F($"No se encuentra la carpeta {folder}");
 
     /// <summary>Shows the item selected in Explorer. Returns null on success, or a message for the user.</summary>
     public static string? Reveal(HubItem item)
@@ -61,11 +61,11 @@ public static class ItemLauncher
         }
         catch (Win32Exception e) when (e.NativeErrorCode == 1223)
         {
-            return "Cancelaste el permiso de administrador, así que no se abrió.";
+            return L.T("Cancelaste el permiso de administrador, así que no se abrió.");
         }
         catch (Win32Exception e)
         {
-            return $"Windows no pudo abrirlo: {e.Message}";
+            return L.F($"Windows no pudo abrirlo: {e.Message}");
         }
     }
 }

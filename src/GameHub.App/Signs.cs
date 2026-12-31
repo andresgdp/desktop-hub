@@ -38,7 +38,7 @@ public static class Signs
         if (section.Kind == SectionKind.Games) return "mando";
         if (section.Kind == SectionKind.Board) return "tablero";
         if (section.Kind == SectionKind.Tasks) return "tareas";
-        var name = Library.Fold(section.Name);
+        var name = Library.Fold(Layout.Original(section.Name));
         return Hints.FirstOrDefault(h => name.Contains(h.Word, StringComparison.Ordinal)).Id ?? "carpeta";
     }
 

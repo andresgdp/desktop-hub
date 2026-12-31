@@ -48,6 +48,8 @@ Mientras escribes, la barra no se cierra hasta pulsar `Esc` o hacer clic en otro
 
 En **Personalizar** se cambian el lugar (12 posiciones), el tamaño y la forma; los widgets (hora en siete estilos, fecha, clima, luna, saludo, música y memoria); el cristal (cinco estilos: claro, prisma, niebla, humo y sólido; transparencia, brillo, desenfoque, curvatura, arcoíris, luz, sombra, redondez, movimiento y color), y las pestañas, con nombre, icono o ambos. Cualquier pestaña puede tener su propia barra, que en reposo muestra su icono, su nombre, los dos o nada.
 
+El idioma se elige en Personalizar > Uso: español, inglés, portugués, francés, alemán, italiano, chino o japonés, o el de Windows. Las pestañas que nombró el hub cambian con él; las que nombraste tú se quedan igual.
+
 En la biblioteca de juegos: flechas, rueda o cruceta para moverse; `Enter` o A para jugar; escribir para buscar; Y, LB/RB y B para favorito, pestaña y cerrar.
 
 ## Recursos
@@ -57,6 +59,7 @@ El centro del cristal claro es transparente de verdad: se ve el fondo tal cual, 
 ## Estructura
 
 - `src/GameHub.Core`: detección de juegos (Steam, Epic, Riot, PS2 y carpeta), pestañas y sus carpetas, búsqueda, apertura, tiempo de juego, carátulas y clima. Sin interfaz.
+- `src/GameHub.Core/Languages`: un archivo por idioma. La clave es el texto en español tal como está en el código, dentro de `L.T("…")` o `L.F($"…")`; una prueba avisa si falta alguno. Para otro idioma: su archivo, su línea en `L.All` y cómo dice la hora en `Moments.cs`.
 - `src/GameHub.App`: interfaz WPF.
   - `Desk` reúne las barras, los atajos y el orden entre ventanas; `DockWindow` es una barra.
   - `Glass` y `Glass.hlsl` dibujan el cristal; `Wallpaper` captura el fondo, también el de Wallpaper Engine.

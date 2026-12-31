@@ -14,11 +14,11 @@ public static class GameLauncher
         if (spec.Kind == LaunchKind.Uri)
         {
             if (!Uri.TryCreate(spec.Target, UriKind.Absolute, out var uri) || !AllowedSchemes.Contains(uri.Scheme))
-                return "La dirección de inicio de este juego no es válida.";
+                return L.T("La dirección de inicio de este juego no es válida.");
         }
         else if (!File.Exists(spec.Target))
         {
-            return "No se encuentra el ejecutable. Elígelo de nuevo en Editar.";
+            return L.T("No se encuentra el ejecutable. Elígelo de nuevo en Editar.");
         }
 
         try
@@ -34,11 +34,11 @@ public static class GameLauncher
         }
         catch (Win32Exception e) when (e.NativeErrorCode == 1223)
         {
-            return "Cancelaste el permiso de administrador, así que el juego no se abrió.";
+            return L.T("Cancelaste el permiso de administrador, así que el juego no se abrió.");
         }
         catch (Win32Exception e)
         {
-            return $"Windows no pudo abrir el juego: {e.Message}";
+            return L.F($"Windows no pudo abrir el juego: {e.Message}");
         }
     }
 }

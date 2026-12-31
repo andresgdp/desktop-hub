@@ -50,7 +50,7 @@ public partial class App : Application
         }
         catch (IOException) { }
         e.Handled = true;
-        _hub?.Notify("Algo falló. El detalle está en errors.log, en la carpeta de datos.");
+        _hub?.Notify(L.T("Algo falló. El detalle está en errors.log, en la carpeta de datos."));
     }
 
     private void OpenStage(string? gameId = null)

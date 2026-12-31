@@ -14,13 +14,13 @@ public sealed class WelcomePlan
     {
         if (Programs.Count > 0)
         {
-            var section = s.Sections.FirstOrDefault(IsPrograms) ?? Layout.AddSection(s, "Programas");
+            var section = s.Sections.FirstOrDefault(IsPrograms) ?? Layout.AddSection(s, L.T("Programas"));
             Layout.AddPaths(s, data, section.Id, Programs);
         }
         foreach (var (folder, name) in Folders)
             if (!Shows(s, folder)) Layout.AddSection(s, name).Folders.Add(folder);
-        if (Board && !Has(s, SectionKind.Board)) Layout.AddSection(s, "Tablero", kind: SectionKind.Board);
-        if (Tasks && !Has(s, SectionKind.Tasks)) Layout.AddSection(s, "Tareas", kind: SectionKind.Tasks);
+        if (Board && !Has(s, SectionKind.Board)) Layout.AddSection(s, L.T("Tablero"), kind: SectionKind.Board);
+        if (Tasks && !Has(s, SectionKind.Tasks)) Layout.AddSection(s, L.T("Tareas"), kind: SectionKind.Tasks);
     }
 
     public static bool Has(HubSettings s, SectionKind kind) => s.Sections.Any(x => x.Kind == kind);
@@ -28,5 +28,5 @@ public sealed class WelcomePlan
     public static bool Shows(HubSettings s, string folder) => s.Sections.Any(x => x.Folders.Any(f =>
         string.Equals(Path.TrimEndingDirectorySeparator(f), Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase)));
 
-    private static bool IsPrograms(HubSection x) => x.Kind == SectionKind.Items && x.Folders.Count == 0 && Library.Fold(x.Name) == "programas";
+    private static bool IsPrograms(HubSection x) => x.Kind == SectionKind.Items && x.Folders.Count == 0 && L.Everywhere(L.T("Programas")).Any(p => Library.Fold(p) == Library.Fold(x.Name));
 }
