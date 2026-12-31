@@ -7,6 +7,7 @@
     <RootNamespace>GameHub.App</RootNamespace>
     <AssemblyName>Desklean</AssemblyName>
     <Product>Desklean</Product>
+    <Version>1.0.0</Version>
     <Authors>andresgdp</Authors>
     <Copyright>© 2026 andresgdp. CC BY-NC-ND 4.0: no commercial use, no modified versions.</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>

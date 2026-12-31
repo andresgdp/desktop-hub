@@ -102,6 +102,11 @@ public sealed class EditPanel : SidePanel
     private readonly TextBox? _cover, _hero, _logo;
     private readonly CheckBox? _utility, _hidden;
     private readonly TextBlock _status;
+    private readonly StackPanel _foot = new();
+    private readonly WrapPanel _actions = new(), _question = new() { Visibility = Visibility.Collapsed };
+    private readonly string _before;
+    // The pictures it had, since those found on the internet are put at once.
+    private readonly (string? Cover, string? Hero, string? Logo) _pictures;
 
     public EditPanel(Hub hub, StageWindow stage, HubGame? game) : base(hub, stage)
     {
@@ -137,19 +142,26 @@ public sealed class EditPanel : SidePanel
             _hidden = Check(L.T("Ocultar de la biblioteca"), game.Hidden);
         }
 
-        _status = Label("");
+        _status = new TextBlock { Style = Look("FieldLabel"), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
         _status.Paint(TextBlock.ForegroundProperty, "GlassInk");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Assertive);
-        var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         var save = Button(game is null ? L.T("Añadir juego") : L.T("Guardar cambios"), Commit, "PlayButton");
         save.Height = 44;
         save.FontSize = 15.5;
-        actions.Children.Add(save);
-        var cancel = Button(L.T("Cancelar"), stage.CloseDrawer);
+        _actions.Children.Add(save);
+        var cancel = Button(L.T("Cancelar"), Discard);
         cancel.Height = 44;
         cancel.Margin = new Thickness(10, 0, 0, 0);
-        actions.Children.Add(cancel);
-        Children.Add(actions);
+        _actions.Children.Add(cancel);
+        foreach (var (text, act, look) in new (string, Action, string)[] { (L.T("Guardar"), Commit, "PlayButton"), (L.T("Descartar"), Discard, "QuietButton"), (L.T("Seguir editando"), () => Asking = false, "QuietButton") })
+        {
+            var choice = Button(text, act, look);
+            (choice.MinWidth, choice.Height, choice.FontSize, choice.Margin, choice.Padding) = (0, 44, 15, new Thickness(0, 0, 8, 0), new Thickness(16, 0, 16, 0));
+            _question.Children.Add(choice);
+        }
+        foreach (var e in new UIElement[] { _status, _actions, _question }) _foot.Children.Add(e);
+        _pictures = (saved?.Cover, saved?.Hero, saved?.Logo);
+        _before = Written();
         if (manual is not null)
         {
             var remove = Button(L.T("Quitar de la biblioteca"), () => { stage.CloseDrawer(); hub.RemoveManual(manual.Id); });
@@ -158,15 +170,42 @@ public sealed class EditPanel : SidePanel
         }
     }
 
+    /// <summary>What to do with the changes. It stays in view under the panel, however long this is.</summary>
+    public UIElement Foot => _foot;
+    public bool Changed => Written() != _before;
+
+    private string Written() => string.Join('\n', new[] { _title, _executable, _arguments, _cover, _hero, _logo }.Select(b => b?.Text.Trim()).Append($"{_utility?.IsChecked} {_hidden?.IsChecked}"));
+
+    /// <summary>Instead of closing with changes, it asks what to do with them.</summary>
+    public bool Asking
+    {
+        get => _question.Visibility == Visibility.Visible;
+        set
+        {
+            (_question.Visibility, _actions.Visibility) = value ? (Visibility.Visible, Visibility.Collapsed) : (Visibility.Collapsed, Visibility.Visible);
+            Tell(value ? L.T("Tienes cambios sin guardar.") : "");
+            if (value) ((Button)_question.Children[0]).Focus();
+        }
+    }
+
+    private void Tell(string text) => (_status.Text, _status.Visibility) = (text, text.Length > 0 ? Visibility.Visible : Visibility.Collapsed);
+
+    private void Discard()
+    {
+        Stage.CloseDrawer();
+        if (_game is null || Hub.Data.Overrides.GetValueOrDefault(_game.Id) is not { } now || (now.Cover, now.Hero, now.Logo) == _pictures) return;
+        Hub.Edit(_game.Id, o => (o.Cover, o.Hero, o.Logo) = _pictures);
+    }
+
     private void Commit()
     {
         var title = _title.Text.Trim();
         var executable = Value(_executable)?.Trim('"');
-        if (executable is not null && !File.Exists(executable)) { _status.Text = L.T("Ese ejecutable no existe. Revisa la ruta."); return; }
+        if (executable is not null && !File.Exists(executable)) { Refuse(L.T("Ese ejecutable no existe. Revisa la ruta.")); return; }
 
         if (_game is null)
         {
-            if (executable is null || title.Length == 0) { _status.Text = L.T("Indica el nombre y el ejecutable."); return; }
+            if (executable is null || title.Length == 0) { Refuse(L.T("Indica el nombre y el ejecutable.")); return; }
             var id = Hub.AddManual(title, executable, Value(_arguments));
             Stage.CloseDrawer();
             Stage.Select(id);
@@ -175,7 +214,7 @@ public sealed class EditPanel : SidePanel
 
         if (Hub.Data.ManualGames.FirstOrDefault(m => m.Id == _game.Id) is { } manual)
         {
-            if (executable is null) { _status.Text = L.T("Indica el ejecutable."); return; }
+            if (executable is null) { Refuse(L.T("Indica el ejecutable.")); return; }
             manual.Executable = executable;
             manual.Arguments = Value(_arguments);
             executable = null;
@@ -186,31 +225,37 @@ public sealed class EditPanel : SidePanel
             if (title != _game.Title) o.Title = title.Length == 0 ? null : title;
             o.Executable = executable;
             o.Arguments = executable is null ? null : Value(_arguments);
-            o.Cover = Value(_cover!);
-            o.Hero = Value(_hero!);
-            o.Logo = Value(_logo!);
+            o.Cover = Hub.Keep(Value(_cover!));
+            o.Hero = Hub.Keep(Value(_hero!));
+            o.Logo = Hub.Keep(Value(_logo!));
             if (_utility!.IsChecked != _game.IsUtility) o.IsUtility = _utility.IsChecked;
             o.Hidden = _hidden!.IsChecked == true;
         });
     }
 
+    private void Refuse(string why)
+    {
+        Asking = false;
+        Tell(why);
+    }
+
     private async Task FindAsync(Button button)
     {
         button.IsEnabled = false;
-        _status.Text = L.T("Buscando imágenes…");
+        Tell(L.T("Buscando imágenes…"));
         try
         {
             if (await Hub.FindArtworkAsync(_game!))
             {
                 var o = Hub.Data.OverrideFor(_game!.Id);
                 (_cover!.Text, _hero!.Text, _logo!.Text) = (o.Cover ?? "", o.Hero ?? "", o.Logo ?? "");
-                _status.Text = L.T("Imágenes añadidas.");
+                Tell(L.T("Imágenes añadidas."));
             }
-            else _status.Text = L.T("No hay imágenes con ese nombre exacto. Prueba con el título oficial en inglés o elige archivos.");
+            else Tell(L.T("No hay imágenes con ese nombre exacto. Prueba con el título oficial en inglés o elige archivos."));
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
         {
-            _status.Text = L.T("No se pudo conectar. Comprueba tu conexión y vuelve a intentarlo.");
+            Tell(L.T("No se pudo conectar. Comprueba tu conexión y vuelve a intentarlo."));
         }
         finally { button.IsEnabled = true; }
     }

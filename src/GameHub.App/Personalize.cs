@@ -21,10 +21,9 @@ public sealed class Personalize : OptionsDialog
     private readonly Desk _desk;
     private readonly Hub _hub;
     private readonly ContentControl _tabs = new() { Focusable = false };
-    private readonly BitmapSourceHolder _screen = new();
+    // What each monitor shows, for its small picture.
+    private readonly Dictionary<string, ImageSource> _screens = [];
     private string _dockId, _page;
-
-    private sealed class BitmapSourceHolder { public ImageSource? Image; }
 
     public Personalize(Desk desk, string dockId, string page) : base(desk, L.T("Personalizar"), 470, 780)
     {
@@ -33,13 +32,14 @@ public sealed class Personalize : OptionsDialog
         DockPanel.SetDock(_tabs, Dock.Top);
         Body.Children.Add(new DockPanel { Children = { _tabs, _scroller } });
         // On the side where it does not cover the bar being changed, or on the other if there it would be over more bars.
-        var area = SystemParameters.WorkArea;
+        var area = Area;
         var edge = Bound.Edge;
         if (edge is DockEdge.Bottom or DockEdge.Top) Left = Bound.Align == 2 ? area.Left + 40 : area.Right - Width - 40;
         else if (edge == DockEdge.Left) Left = area.Right - Width - 40;
         else Left = area.Left + 40;
         var other = area.Left + area.Right - Width - Left;
-        if (desk.Taken(new Rect(other, Top, Width, Height)) < desk.Taken(new Rect(Left, Top, Width, Height))) Left = other;
+        double Under(double left) => desk.Taken(new Rect(left * Dpi, Top * Dpi, Width * Dpi, Height * Dpi));
+        if (Under(other) < Under(Left)) Left = other;
         Build();
         _desk.Moved += Build;
         Closed += (_, _) => _desk.Moved -= Build;
@@ -65,7 +65,8 @@ public sealed class Personalize : OptionsDialog
 
     private async Task ShowScreenAsync()
     {
-        _screen.Image = (await Desk.ShootAsync(new Rect(0, 0, 1, 1))).Small();
+        foreach (var display in Displays.All)
+            _screens[display.Id] = (await Task.Run(() => Wallpaper.Take(new Int32Rect(display.Bounds.X, display.Bounds.Y, 1, 1)))).Small();
         if (_page is "lugar" or "barra") Build();
     }
 
@@ -91,17 +92,43 @@ public sealed class Personalize : OptionsDialog
 
     // ---- Pieces ----
 
+    /// <summary>A map of each monitor. With several, the places of any of them take the bar there.</summary>
+    private void Map(bool spots)
+    {
+        var several = Displays.All.Count > 1;
+        foreach (var display in Displays.All)
+        {
+            // Without places to offer, one with no bars has nothing to choose.
+            if (several && !spots && _hub.Settings.Docks.All(d => Displays.Named(d.Screen) != display)) continue;
+            if (several)
+            {
+                var name = Ui.Words(display.Name, 13.5, "GlassSoft");
+                name.Margin = new Thickness(2, display.Primary ? 0 : 12, 0, 6);
+                _content.Children.Add(name);
+            }
+            Map(display, spots);
+        }
+        var many = _hub.Settings.Docks.Count > 1;
+        var chosenName = _dockId == "main" ? "Hub" : _hub.Section(_dockId)?.Name ?? L.T("Otra");
+        var about = Ui.Words(many ? L.F($"Estás cambiando: {chosenName}.") + " " + L.T("Toca otra barra para elegirla.") : L.T("Toca una marca para llevar la barra allí."), 13.5, "GlassSoft");
+        about.Margin = new Thickness(2, 8, 0, 0);
+        _content.Children.Add(about);
+    }
+
     /// <summary>
     /// A small picture of the screen with every bar where it is now. Touching one chooses it. With <paramref name="spots"/>,
     /// it also offers the recommended places for the chosen one.
     /// </summary>
-    private void Map(bool spots)
+    private void Map(Display display, bool spots)
     {
         const double width = 400;
-        var area = SystemParameters.WorkArea;
-        double scale = width / SystemParameters.PrimaryScreenWidth, height = SystemParameters.PrimaryScreenHeight * scale;
+        // Of pixels, counted from the corner of this monitor.
+        double scale = width / display.Bounds.Width, height = display.Bounds.Height * scale;
+        var area = display.Area(1);
+        area.Offset(-display.Bounds.X, -display.Bounds.Y);
+        var here = Displays.Named(Bound.Screen) == display;
         var screen = new Canvas { Width = width, Height = height };
-        var back = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(14), Background = _screen.Image is null ? Brushes.Black : new ImageBrush(_screen.Image) { Stretch = Stretch.UniformToFill }, BorderThickness = new Thickness(1) };
+        var back = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(14), Background = !_screens.TryGetValue(display.Id, out var picture) ? Brushes.Black : new ImageBrush(picture) { Stretch = Stretch.UniformToFill }, BorderThickness = new Thickness(1) };
         back.Paint(Border.BorderBrushProperty, "GlassFill2");
         screen.Children.Add(back);
         if (spots)
@@ -109,22 +136,23 @@ public sealed class Personalize : OptionsDialog
                 for (var align = 0; align < 3; align++)
                 {
                     var side = edge is DockEdge.Left or DockEdge.Right;
-                    double inset = 11 + Bound.Gap * scale, share = align / 2.0;
+                    double inset = 11 + Bound.Gap * display.Scale * scale, share = align / 2.0;
                     double left = area.Left * scale, top = area.Top * scale, w = area.Width * scale, h = area.Height * scale;
                     var center = side
                         ? new Point(edge == DockEdge.Left ? left + inset : left + w - inset, top + 52 + (h - 104) * share)
                         : new Point(left + 62 + (w - 124) * share, edge == DockEdge.Top ? top + inset : top + h - inset);
-                    if (Bound.X is null && Bound.Edge == edge && Bound.Align == align) continue;
+                    if (here && Bound.X is null && Bound.Edge == edge && Bound.Align == align) continue;
                     var mark = new Border { Width = side ? 7 : 34, Height = side ? 28 : 7, CornerRadius = new CornerRadius(3.5), Background = Ui.Brush(Color.FromArgb(0x58, 255, 255, 255)), BorderBrush = Ui.Brush(Color.FromArgb(0x70, 0, 0, 0)), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center };
                     var name = (edge switch { DockEdge.Top => L.T("Arriba"), DockEdge.Bottom => L.T("Abajo"), DockEdge.Left => L.T("Izquierda"), _ => L.T("Derecha") }) + ", " + (side ? new[] { L.T("arriba"), L.T("al centro"), L.T("abajo") } : [L.T("a la izquierda"), L.T("al centro"), L.T("a la derecha")])[align];
                     var (e, a) = (edge, align);
-                    var spot = Ui.Press(mark, name, () => Change(_ => Layout.Settle(Bound, e, a), rebuild: true), "TileButton");
+                    var spot = Ui.Press(mark, name, () => Change(_ => { Bound.Screen = display.Primary ? null : display.Id; Layout.Settle(Bound, e, a); }, rebuild: true), "TileButton");
                     (spot.Width, spot.Height, spot.ToolTip) = (side ? 26 : 54, side ? 46 : 26, name);
                     Put(spot, center);
                 }
         foreach (var dock in _hub.Settings.Docks.OrderBy(d => d.Id == _dockId))
         {
-            if (_desk.WhereIs(dock.Id) is not { } shape) continue;
+            if (Displays.Named(dock.Screen) != display || _desk.WhereIs(dock.Id) is not { } shape) continue;
+            shape.Offset(-display.Bounds.X, -display.Bounds.Y);
             var chosen = dock.Id == _dockId;
             var holds = _hub.Settings.Sections.FirstOrDefault(x => x.Visible && x.DockId == dock.Id);
             var sign = dock.Id == "main" ? Ui.GridIcon : holds is null ? Ui.BarIcon : Signs.For(holds);
@@ -137,11 +165,6 @@ public sealed class Personalize : OptionsDialog
             Put(pick, new Point(Math.Clamp((shape.X + shape.Width / 2) * scale, w / 2 + 3, width - w / 2 - 3), Math.Clamp((shape.Y + shape.Height / 2) * scale, h / 2 + 3, height - h / 2 - 3)));
         }
         _content.Children.Add(new Viewbox { Child = screen, Stretch = Stretch.Uniform });
-        var many = _hub.Settings.Docks.Count > 1;
-        var chosenName = _dockId == "main" ? "Hub" : _hub.Section(_dockId)?.Name ?? L.T("Otra");
-        var about = Ui.Words(many ? L.F($"Estás cambiando: {chosenName}.") + " " + L.T("Toca otra barra para elegirla.") : L.T("Toca una marca para llevar la barra allí."), 13.5, "GlassSoft");
-        about.Margin = new Thickness(2, 8, 0, 0);
-        _content.Children.Add(about);
 
         void Put(FrameworkElement e, Point center)
         {
@@ -162,9 +185,26 @@ public sealed class Personalize : OptionsDialog
         Range(L.T("Distancia al borde"), Bound.Gap, 0, 120, " px", v => Change(s => { if (s.SameGap) Layout.Space(s, v); else Bound.Gap = v; }), Ui.GapIcon);
         if (_hub.Settings.Docks.Count > 1)
             _content.Children.Add(Toggle(L.T("La misma en todas las barras"), _hub.Settings.SameGap, v => Change(s => { s.SameGap = v; if (v) Layout.Space(s, Bound.Gap); })));
-        Head(L.T("Forma en reposo"), sign: Ui.ShapeIcon);
-        _content.Children.Add(Row([(L.T("Barra"), DockShape.Bar), (L.T("Gota"), DockShape.Drop), (L.T("Línea"), DockShape.Line)], Bound.Shape, v => Change(_ => Bound.Shape = v), L.T("Forma"), signs: [Ui.BarIcon, "M19,12 A7,7 0 1 1 5,12 A7,7 0 1 1 19,12", "M4,12 H20"]));
         OpenSize();
+        Reset(L.T("Restablecer el lugar y el tamaño"), L.T("Lugar y tamaño de esta barra restablecidos"), d =>
+        {
+            var plain = new DockConfig { Id = d.Id };
+            // A bar of its own goes back to its side, not over the hub.
+            if (d.Id == "main") Layout.Settle(d, plain.Edge, plain.Align); else Layout.Settle(d, d.Edge, 1);
+            (d.Size, d.Long, d.Deep, d.Things) = (plain.Size, null, null, plain.Things);
+            if (!_hub.Settings.SameGap) d.Gap = plain.Gap;
+        });
+    }
+
+    /// <summary>Puts back as at first what this page changes of the chosen bar, and only that. It can be undone.</summary>
+    private void Reset(string text, string said, Action<DockConfig> reset)
+    {
+        _content.Children.Add(Quiet(text, () =>
+        {
+            var before = Bound.Copy();
+            Change(_ => reset(Bound), rebuild: true);
+            _hub.Undoable(said, () => Change(s => { var i = s.Docks.FindIndex(d => d.Id == before.Id); if (i >= 0) s.Docks[i] = before; }, rebuild: true));
+        }, Ui.UndoIcon));
     }
 
     /// <summary>The same size that is given by dragging the edges of the open bar.</summary>
@@ -198,6 +238,9 @@ public sealed class Personalize : OptionsDialog
     private void Bar()
     {
         if (_hub.Settings.Docks.Count > 1) { Head(L.T("Qué barra"), sign: Ui.BarIcon); Map(spots: false); }
+        // What is seen at rest depends on it.
+        Head(L.T("Forma en reposo"), sign: Ui.ShapeIcon);
+        _content.Children.Add(Row([(L.T("Barra"), DockShape.Bar), (L.T("Gota"), DockShape.Drop), (L.T("Línea"), DockShape.Line)], Bound.Shape, v => Change(_ => Bound.Shape = v, rebuild: true), L.T("Forma"), signs: [Ui.BarIcon, "M19,12 A7,7 0 1 1 5,12 A7,7 0 1 1 19,12", "M4,12 H20"]));
         if (Bound.Id != "main" && _hub.Section(Bound.Id) is { } own)
         {
             Head(L.T("Cómo se presenta"), sign: Ui.SeeIcon);
@@ -286,6 +329,11 @@ public sealed class Personalize : OptionsDialog
         _content.Children.Add(results);
         Head(L.T("Grados"), sign: Ui.DegreeIcon);
         _content.Children.Add(Row([("Celsius", false), ("Fahrenheit", true)], _hub.Settings.Weather.Fahrenheit, v => Change(s => s.Weather.Fahrenheit = v), L.T("Grados")));
+        Reset(L.T("Restablecer esta barra"), L.T("Forma, hora y widgets de esta barra restablecidos"), d =>
+        {
+            var plain = new DockConfig { Id = d.Id };
+            (d.Shape, d.Sign, d.Clock, d.Widgets) = (plain.Shape, plain.Sign, null, d.Id == "main" ? plain.Widgets : []);
+        });
     }
 
     private static string Named(CityPlace city) => string.Join(", ", new[] { city.Name, city.Region, city.Country }.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct());
@@ -316,7 +364,13 @@ public sealed class Personalize : OptionsDialog
     {
         var look = _hub.Settings.Glass;
         Head(L.T("Estilo"), sign: Ui.DropIcon);
-        _content.Children.Add(Row([(L.T("Cristalino"), "claro"), (L.T("Prisma"), "prisma"), (L.T("Niebla"), "niebla"), (L.T("Humo"), "humo"), (L.T("Sólido"), "solido")], look.Style, v => Change(s => s.Glass.Apply(v), rebuild: true), L.T("Estilo"), 13.5));
+        _content.Children.Add(Row([(L.T("Cristalino"), "claro"), (L.T("Prisma"), "prisma"), (L.T("Niebla"), "niebla"), (L.T("Humo"), "humo"), (L.T("Sólido"), "solido")], look.Style, v =>
+        {
+            var before = look.Copy();
+            Change(s => s.Glass.Apply(v), rebuild: true);
+            // Going from one style to another loses nothing; what was set by hand would be lost.
+            if (!before.Untouched) _hub.Undoable(L.T("El estilo cambió los ajustes que hiciste a mano"), () => Change(s => s.Glass = before, rebuild: true));
+        }, L.T("Estilo"), 13.5));
         var about = Ui.Words(look.Style switch
         {
             "claro" => L.T("Vidrio limpio: se ve tu fondo tal cual, también si se mueve, y el borde lo curva."),
@@ -384,18 +438,12 @@ public sealed class Personalize : OptionsDialog
             drop.Paint(BackgroundProperty, "GlassFill");
             _content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Children = { box, drop } });
         }
-        Head(L.T("Volver al principio"), sign: Ui.UndoIcon);
-        _content.Children.Add(Quiet(L.T("Restablecer el aspecto"), () => Ask.Confirm(_desk, L.T("¿Restablecer el aspecto?"), L.T("Vuelven el lugar, el cristal y los widgets del principio. Tus pestañas y juegos se conservan."), L.T("Restablecer"), () =>
+        _content.Children.Add(Quiet(L.T("Restablecer el cristal"), () =>
         {
-            Change(x =>
-            {
-                (x.Glass, x.Clock, x.Columns, x.Rows) = (new GlassConfig(), new ClockConfig(), 9, 2);
-                var i = x.Docks.FindIndex(d => d.Id == "main");
-                x.Docks[i] = new DockConfig { Id = "main" };
-                x.Docks.ForEach(d => (d.Clock, d.Long, d.Deep, d.Things) = (null, null, null, 100));
-                if (x.SameGap) Layout.Space(x, x.Docks[i].Gap);
-            }, rebuild: true);
-        })));
+            var before = _hub.Settings.Glass;
+            Change(s => s.Glass = new GlassConfig(), rebuild: true);
+            _hub.Undoable(L.T("Cristal restablecido"), () => Change(s => s.Glass = before, rebuild: true));
+        }, Ui.UndoIcon));
     }
 
     private static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";

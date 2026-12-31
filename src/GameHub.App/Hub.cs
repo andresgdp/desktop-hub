@@ -35,6 +35,8 @@ public sealed class Hub
         L.Use(Settings.Language);
         Notes = store.LoadNotes();
         Layout.Ensure(Settings);
+        // From before they were copied.
+        if (OwnImages.KeepAll(store.Folder, Data)) Save();
         _notesSoon.Tick += (_, _) => SaveNotes();
         _saveSoon.Tick += (_, _) => Save();
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Interval };
@@ -61,7 +63,7 @@ public sealed class Hub
     public event Action? RunningChanged;
     public event Action? SettingsChanged;
     public event Action? Launched;
-    public event Action<string>? Notified;
+    public event Action<Told>? Notified;
 
     public string GamesFolder => Settings.GamesFolder
         ?? DefaultGamesFolder();
@@ -75,7 +77,9 @@ public sealed class Hub
     }
 
     public bool IsRunning(string id) => _clock.Running.Contains(id);
-    public void Notify(string message) => Notified?.Invoke(message);
+    public void Notify(string message) => Notified?.Invoke(new Told(message));
+    /// <summary>Tells what was done and offers to take it back.</summary>
+    public void Undoable(string message, Action undo) => Notified?.Invoke(new Told(message, L.T("Deshacer"), undo));
     public HubGame? Find(string? id) => Games.FirstOrDefault(g => g.Id == id);
 
     public async Task RescanAsync()
@@ -218,27 +222,66 @@ public sealed class Hub
 
     public void RemoveManual(string id)
     {
+        if (Data.ManualGames.Find(m => m.Id == id) is not { } game) return;
+        var (own, time) = (Data.Overrides.GetValueOrDefault(id), Data.Tracked.GetValueOrDefault(id));
         Data.ManualGames.RemoveAll(m => m.Id == id);
         Data.Overrides.Remove(id);
         Data.Tracked.Remove(id);
         Save();
         Rebuild();
+        Undoable(L.F($"{own?.Title ?? game.Title} ya no está. El programa sigue en su sitio"), () =>
+        {
+            Data.ManualGames.Add(game);
+            if (own is not null) Data.Overrides[id] = own;
+            if (time is not null) Data.Tracked[id] = time;
+            Save();
+            Rebuild();
+        });
     }
 
-    public void Launch(HubGame game)
+    /// <summary>A copy of a picture of the user's, which stays even if the original goes.</summary>
+    public string? Keep(string? picture) => OwnImages.Keep(DataFolder, picture);
+
+    /// <summary>Programs installed in this PC, to search among them. They belong to no tab.</summary>
+    public IReadOnlyList<HubItem> Programs { get; private set; } = [];
+    private DateTime _programsAt;
+
+    /// <summary>True when there may be others than before.</summary>
+    public async Task<bool> FindProgramsAsync()
+    {
+        if (DateTime.UtcNow - _programsAt < TimeSpan.FromMinutes(5)) return false;
+        _programsAt = DateTime.UtcNow;
+        Programs = await Task.Run(() => ProgramFinder.Find().Select(p => new HubItem { Id = "program:" + p.Path.ToLowerInvariant(), Title = p.Title, SectionId = "", Path = p.Path, Look = ItemLook.Icon }).ToList());
+        return true;
+    }
+
+    // Those asked to open that have not been seen running yet, and until when they are waited for.
+    private readonly Dictionary<string, DateTime> _opening = [];
+
+    /// <summary>False when it was not opened: it already is, it is on its way, or it could not be.</summary>
+    public bool Launch(HubGame game)
     {
         if (IsRunning(game.Id))
         {
             Notify(L.F($"{game.Title} ya está abierto."));
-            return;
+            return false;
+        }
+        // A launcher takes its time, and a second click would ask it twice.
+        if (_opening.TryGetValue(game.Id, out var until) && until > DateTime.UtcNow)
+        {
+            Notify(L.F($"{game.Title} ya se está abriendo…"));
+            return false;
         }
         if (GameLauncher.Launch(game) is { } error)
         {
             Notify(error);
-            return;
+            return false;
         }
+        _opening[game.Id] = DateTime.UtcNow.AddSeconds(12);
         _lastLaunched = game.Id;
+        Notify(L.F($"Abriendo {game.Title}…"));
         Launched?.Invoke();
+        return true;
     }
 
     /// <summary>Downloads missing images. Returns true when at least one was found.</summary>
@@ -267,7 +310,7 @@ public sealed class Hub
         return true;
     }
 
-    /// <summary>Looks once for the cover of each game that has none. Only an exact title is used without asking.</summary>
+    /// <summary>Looks once for the cover of each game that has none, and for its background. Only an exact title is used without asking.</summary>
     public async Task CompleteCoversAsync()
     {
         if (_lookingForCovers || !Settings.AutoCovers) return;
@@ -278,6 +321,17 @@ public sealed class Hub
             {
                 await FindArtworkAsync(game);
                 Data.CoverSearched.Add(game.Id);
+                Data.HeroSearched.Add(game.Id);
+                Save();
+            }
+            foreach (var game in Games.Where(NeedsHero).ToList())
+            {
+                if (await new OnlineArtwork(_store.ArtworkFolder).FindHeroAsync(game) is { } hero)
+                {
+                    Images.Forget(hero);
+                    Edit(game.Id, o => o.Hero = hero);
+                }
+                Data.HeroSearched.Add(game.Id);
                 Save();
             }
         }
@@ -288,6 +342,8 @@ public sealed class Hub
         finally { _lookingForCovers = false; }
 
         bool NeedsCover(HubGame g) => !g.IsUtility && !g.Hidden && g.Artwork.Cover is null && !Data.CoverSearched.Contains(g.Id);
+        // With only a cover, the library would have nothing but a blur of it for a background.
+        bool NeedsHero(HubGame g) => !g.IsUtility && !g.Hidden && g.Artwork.Hero is null && !Data.HeroSearched.Contains(g.Id);
     }
 
     private async Task CheckRunningAsync()
@@ -306,6 +362,7 @@ public sealed class Hub
                 _ticksSinceSave = 0;
                 Save();
             }
+            foreach (var id in running) _opening.Remove(id);
             if (!changed) return;
             RunningChanged?.Invoke();
             // Something was closed: refresh its time and its place in the list.

@@ -29,9 +29,10 @@ public sealed class Magnets
     }
 
     /// <param name="bar">Where the bar is; null once it was let go.</param>
-    public void Follow(Rect? bar, double gap, double step)
+    /// <param name="area">Of the monitor it is over.</param>
+    /// <param name="dpi">Pixels in a unit of all these.</param>
+    public void Follow(Rect? bar, Rect area, double dpi, double gap, double step)
     {
-        var area = SystemParameters.WorkArea;
         foreach (var hill in _hills)
         {
             double rise = 0, along = double.NaN;
@@ -49,13 +50,13 @@ public sealed class Magnets
                 held = Math.Abs(away - gap) < 1;
                 along = middle;
             }
-            hill.Follow(rise, along, held, step);
+            hill.Follow(rise, along, held, area, dpi, step);
         }
         for (var i = 0; i < 2; i++)
         {
             double off = double.PositiveInfinity;
             if (bar is { } b) off = Math.Abs(i == 0 ? b.Left + b.Width / 2 - area.Left - area.Width / 2 : b.Top + b.Height / 2 - area.Top - area.Height / 2);
-            _threads[i].Follow(off < 1 ? 1 : off < 60 ? 0.4 * (1 - off / 60) : 0, step);
+            _threads[i].Follow(off < 1 ? 1 : off < 60 ? 0.4 * (1 - off / 60) : 0, area, dpi, step);
         }
     }
 
@@ -68,13 +69,14 @@ public sealed class Magnets
     }
 
     /// <summary>A window that is only looked at: it takes neither clicks nor the focus.</summary>
-    internal static void Ghost(Window window)
+    /// <param name="touchable">It does take clicks, but still not the focus.</param>
+    internal static void Ghost(Window window, bool touchable = false)
     {
-        (window.WindowStyle, window.AllowsTransparency, window.Background, window.ResizeMode, window.ShowInTaskbar, window.ShowActivated, window.IsHitTestVisible, window.Topmost) = (WindowStyle.None, true, null, ResizeMode.NoResize, false, false, false, true);
+        (window.WindowStyle, window.AllowsTransparency, window.Background, window.ResizeMode, window.ShowInTaskbar, window.ShowActivated, window.IsHitTestVisible, window.Topmost) = (WindowStyle.None, true, null, ResizeMode.NoResize, false, false, touchable, true);
         window.SourceInitialized += (_, _) =>
         {
             var handle = new WindowInteropHelper(window).Handle;
-            Native.SetWindowLongPtr(handle, Native.GWL_EXSTYLE, Native.GetWindowLongPtr(handle, Native.GWL_EXSTYLE) | (nint)(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT));
+            Native.SetWindowLongPtr(handle, Native.GWL_EXSTYLE, Native.GetWindowLongPtr(handle, Native.GWL_EXSTYLE) | (nint)(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | (touchable ? 0 : Native.WS_EX_TRANSPARENT)));
         };
     }
 
@@ -114,7 +116,7 @@ public sealed class Magnets
         private bool Side => Edge is DockEdge.Left or DockEdge.Right;
 
         /// <param name="held">The bar is already in its place at this side.</param>
-        public void Follow(double goal, double along, bool held, double step)
+        public void Follow(double goal, double along, bool held, Rect area, double dpi, double step)
         {
             _goal = goal;
             if (!double.IsNaN(along)) _along = along;
@@ -126,7 +128,6 @@ public sealed class Magnets
             }
             _bright += ((goal == 0 ? 0 : held ? 1 : 0.18 + 0.4 * goal / Tall) - _bright) * Math.Min(1, step * 12);
             if (double.IsNaN(_along) || Still) { if (_window is not null) _window.Opacity = 0; return; }
-            var area = SystemParameters.WorkArea;
             double w = Side ? Deep : Long, h = Side ? Long : Deep;
             double left = Edge switch { DockEdge.Left => area.Left, DockEdge.Right => area.Right - w, _ => _along - w / 2 }, top = Edge switch { DockEdge.Top => area.Top, DockEdge.Bottom => area.Bottom - h, _ => _along - h / 2 };
             if (_window is null)
@@ -137,7 +138,6 @@ public sealed class Magnets
                 Ghost(_window);
                 _window.Show();
             }
-            var dpi = VisualTreeHelper.GetDpi(_window).DpiScaleX;
             Native.SetWindowPos(new WindowInteropHelper(_window).Handle, 0, (int)Math.Round(left * dpi), (int)Math.Round(top * dpi), 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             var peak = Math.Max(0, _rise);
             _line.Data = _glow.Data = Trace(peak, closed: false);
@@ -174,16 +174,18 @@ public sealed class Magnets
         private const double Thick = 31;
         private Window? _window;
         private double _now, _goal;
+        private Rect _area;
         public bool Still => _goal == 0 && _now < 0.02;
 
-        public void Follow(double goal, double step)
+        public void Follow(double goal, Rect area, double dpi, double step)
         {
             _goal = goal;
             _now += (goal - _now) * Math.Min(1, step * 14);
+            if (_window is not null && _area != area) { _window.Close(); _window = null; }
             if (_window is null)
             {
                 if (goal == 0) return;
-                var area = SystemParameters.WorkArea;
+                _area = area;
                 Border Line(double thick, byte alpha) => new()
                 {
                     Background = Ui.Frozen(new LinearGradientBrush([new(Clear(light, 0), 0.05), new(Clear(light, alpha), 0.35), new(Clear(light, alpha), 0.65), new(Clear(light, 0), 0.95)], new Point(0, 0), upright ? new Point(0, 1) : new Point(1, 0))),
@@ -198,6 +200,7 @@ public sealed class Magnets
                 (_window.MinWidth, _window.MinHeight) = (0, 0);
                 Ghost(_window);
                 _window.Show();
+                Native.SetWindowPos(new WindowInteropHelper(_window).Handle, 0, (int)Math.Round(_window.Left * dpi), (int)Math.Round(_window.Top * dpi), (int)Math.Round(_window.Width * dpi), (int)Math.Round(_window.Height * dpi), Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             }
             _window.Opacity = _now;
         }
@@ -236,8 +239,9 @@ public sealed class DragTag
         if (!_window.IsVisible) return;
         var p = Native.Cursor();
         var dpi = VisualTreeHelper.GetDpi(_window).DpiScaleX;
-        double x = Math.Min(p.X + 20 * dpi, SystemParameters.PrimaryScreenWidth * dpi - _window.ActualWidth * dpi), y = p.Y + 24 * dpi;
-        if (y + _window.ActualHeight * dpi > SystemParameters.PrimaryScreenHeight * dpi) y = p.Y - (_window.ActualHeight + 12) * dpi;
+        var screen = Displays.At(p).Bounds;
+        double x = Math.Min(p.X + 20 * dpi, screen.X + screen.Width - _window.ActualWidth * dpi), y = p.Y + 24 * dpi;
+        if (y + _window.ActualHeight * dpi > screen.Y + screen.Height) y = p.Y - (_window.ActualHeight + 12) * dpi;
         Native.SetWindowPos(new WindowInteropHelper(_window).Handle, 0, (int)x, (int)y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
     }
 

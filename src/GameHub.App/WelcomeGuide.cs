@@ -140,7 +140,7 @@ public sealed class WelcomeGuide : GlassDialog
         }
         Row(Ui.PointerIcon, L.T("Pasa el cursor por la barra"), L.T("En reposo solo muestra la hora. Al acercarte se abre con tus pestañas."));
         Row(Ui.PlusIcon, L.T("Arrastra lo que quieras"), L.T("Suelta archivos, programas o carpetas sobre una pestaña para añadirlos."));
-        Row(Ui.SearchIcon, L.T("Busca en todo"), L.T("Con Ctrl + Alt + Espacio, desde cualquier programa."));
+        Row(Ui.SearchIcon, L.T("Busca en todo"), Shortcut.Parse(_hub.Settings.SearchKeys) is { } keys ? L.F($"Con {keys.Shown}, desde cualquier programa.") : L.T("Con la lupa de la barra abierta."));
         Row(Ui.TuneIcon, L.T("Hazla tuya"), L.T("Lugar, tamaño, cristal y widgets se cambian en Personalizar."));
         return rows;
     }

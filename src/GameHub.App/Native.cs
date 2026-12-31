@@ -12,7 +12,7 @@ internal static class Native
     public const int GWL_EXSTYLE = -20, GWLP_HWNDPARENT = -8;
     public const long WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TRANSPARENT = 0x20;
     public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10;
-    public const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_NOREPEAT = 0x4000;
+    public const uint MOD_NOREPEAT = 0x4000;
     public static readonly nint HWND_BOTTOM = 1, HWND_TOPMOST = -1;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -71,20 +71,22 @@ internal static class Native
         return System.Windows.Media.Color.FromRgb((byte)c, (byte)(c >> 8), (byte)(c >> 16));
     }
 
-    /// <summary>True when another program fills the main screen, as a game or a film does.</summary>
-    public static bool FullScreen()
+    /// <summary>The monitor that another program fills, as a game or a film does.</summary>
+    public static Display? FullScreen()
     {
         const long caption = 0xC00000;
         var window = GetForegroundWindow();
-        if (window == 0 || !GetWindowRect(window, out var r) || r.Left > 0 || r.Top > 0 || r.Right < GetSystemMetrics(0) || r.Bottom < GetSystemMetrics(1)) return false;
+        if (window == 0 || !GetWindowRect(window, out var r)) return null;
+        var display = Displays.Of(new Int32Rect(r.Left, r.Top, Math.Max(0, r.Right - r.Left), Math.Max(0, r.Bottom - r.Top)));
+        var all = display.Bounds;
+        if (r.Left > all.X || r.Top > all.Y || r.Right < all.X + all.Width || r.Bottom < all.Y + all.Height) return null;
         GetWindowThreadProcessId(window, out var process);
-        if (process == Environment.ProcessId || (GetWindowLongPtr(window, -16) & caption) == caption) return false;
+        if (process == Environment.ProcessId || (GetWindowLongPtr(window, -16) & caption) == caption) return null;
         var name = new StringBuilder(64);
         GetClassName(window, name, name.Capacity);
-        return name.ToString() is not ("Progman" or "WorkerW");
+        return name.ToString() is "Progman" or "WorkerW" ? null : display;
     }
 
-    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder name, int size);
 
     private struct Point2 { public int X, Y; }
@@ -156,6 +158,22 @@ internal static class Native
         }
         return false;
     }
+
+    /// <summary>True when a window of another program lies over any of that area of the screen.</summary>
+    public static bool Covered(nint hwnd, Int32Rect area)
+    {
+        const int cloaked = 14;
+        foreach (var h in Above(hwnd, area))
+        {
+            if (IsIconic(h) || (GetWindowLongPtr(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0) continue;
+            if (DwmGetWindowAttribute(h, cloaked, out var hidden, 4) == 0 && hidden != 0) continue;
+            GetWindowThreadProcessId(h, out var process);
+            if (process != Environment.ProcessId) return true;
+        }
+        return false;
+    }
+
+    public static bool ButtonDown() => ((GetAsyncKeyState(1) | GetAsyncKeyState(2)) & 0x8000) != 0;
 
     /// <summary>True when the window that holds the desktop icons is in front of <paramref name="hwnd"/>.</summary>
     public static bool DesktopCovers(nint hwnd)

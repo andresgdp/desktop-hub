@@ -35,6 +35,11 @@ public sealed class HubSettings
     public bool SameGap { get; set; } = true;
     public WeatherConfig Weather { get; set; } = new();
     public bool OpenOnClick { get; set; }
+    /// <summary>A bar that windows cover comes forward when the pointer rests against its edge of the screen.</summary>
+    public bool EdgeOpens { get; set; } = true;
+    /// <summary>Such as "Ctrl+Alt+Space", with the names Windows gives to the keys. Empty leaves it without a shortcut.</summary>
+    public string SearchKeys { get; set; } = "Ctrl+Alt+Space";
+    public string LibraryKeys { get; set; } = "Ctrl+Alt+G";
     /// <summary>Size of the open tray: tiles along the edge and lines of them.</summary>
     public int Columns { get; set; } = 9;
     public int Rows { get; set; } = 2;
@@ -87,6 +92,8 @@ public sealed class HubData
     public Dictionary<string, ItemOverride> Items { get; set; } = [];
     /// <summary>Games whose cover was already looked for, so that nothing is asked twice.</summary>
     public HashSet<string> CoverSearched { get; set; } = [];
+    /// <summary>Games whose background was already looked for on its own.</summary>
+    public HashSet<string> HeroSearched { get; set; } = [];
 
     public GameOverride OverrideFor(string id)
     {
@@ -109,7 +116,7 @@ public sealed class HubStore(string folder)
     {
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new ClockStyleConverter(), new JsonStringEnumConverter() },
     };
 
     /// <summary>Another data folder, to try the hub without touching one's own.</summary>

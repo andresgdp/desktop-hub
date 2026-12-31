@@ -107,6 +107,10 @@ public sealed class Configuration : OptionsDialog
         var s = _hub.Settings;
         Head(L.T("Cómo se abre"), sign: Ui.PointerIcon);
         _content.Children.Add(Row([(L.T("Al pasar el cursor"), false), (L.T("Con un clic"), true)], s.OpenOnClick, v => _hub.ChangeSettings(x => x.OpenOnClick = v), L.T("Cómo se abre")));
+        var edge = Toggle(L.T("Llamarla desde el borde de la pantalla"), s.EdgeOpens, v => _hub.ChangeSettings(x => x.EdgeOpens = v));
+        edge.Margin = new Thickness(0, 8, 0, 0);
+        _content.Children.Add(edge);
+        _content.Children.Add(Ui.Words(L.T("Si tus ventanas tapan la barra, deja el cursor quieto contra su borde y saldrá encima. Si en ese borde está la barra de tareas, usa el icono junto al reloj de Windows."), 13.5, "GlassSoft"));
         Head(L.T("Idioma"), sign: Ui.GlobeIcon);
         _content.Children.Add(Row(L.All.Select(l => (l.Name, l.Code)).Prepend((L.T("El de Windows"), L.Auto)), s.Language ?? L.Code, _desk.Speak, L.T("Idioma"), 14, 3));
         Head(L.T("Carátulas con física"), L.T("En la barra de juegos, gira la rueda del mouse o mueve el cursor: las carátulas se deslizan con peso y crecen al llegar a él, más cuanto más rápido vayas."), Ui.FlowIcon);
@@ -129,13 +133,47 @@ public sealed class Configuration : OptionsDialog
         var note = Ui.Words(L.T("Solo se envía el título del juego a las tiendas de Steam y Microsoft."), 13.5, "GlassSoft");
         _content.Children.Add(note);
         Head(L.T("Atajos"), sign: Ui.KeyIcon);
-        _content.Children.Add(Ui.Words((Desk.SearchKeyWorks ? L.T("Ctrl + Alt + Espacio: buscar en todo") : L.T("Ctrl + Alt + Espacio lo usa otro programa")) + "\n" + (Desk.LibraryKeyWorks ? L.T("Ctrl + Alt + G: biblioteca de juegos") : L.T("Ctrl + Alt + G lo usa otro programa")), 14.5, "GlassSoft"));
+        var refused = Ui.Words(!Desk.SearchKeyWorks ? Taken(s.SearchKeys) : !Desk.LibraryKeyWorks ? Taken(s.LibraryKeys) : "", 13.5, "GlassSoft");
+        AutomationProperties.SetLiveSetting(refused, AutomationLiveSetting.Assertive);
+        void See() => refused.Visibility = refused.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        See();
+        Keys(L.T("Buscar en todo"), s.SearchKeys, s.LibraryKeys, () => Desk.SearchKeyWorks, (x, keys) => x.SearchKeys = keys);
+        Keys(L.T("Biblioteca de juegos"), s.LibraryKeys, s.SearchKeys, () => Desk.LibraryKeyWorks, (x, keys) => x.LibraryKeys = keys);
+        _content.Children.Add(refused);
         Head(L.T("Más"), sign: Ui.MoreIcon);
         _content.Children.Add(Quiet(L.T("Repetir la guía de inicio"), () => { Close(); _desk.Welcome(); }));
         _content.Children.Add(Quiet(L.T("Abrir la biblioteca de juegos"), () => { Close(); _desk.OpenLibrary(); }));
+        _content.Children.Add(Quiet(L.T("Ajustes de la biblioteca…"), () => { Close(); _desk.OpenLibrarySettings(); }));
+        _content.Children.Add(Quiet(L.T("Abrir carpeta de datos"), _hub.OpenDataFolder));
         _content.Children.Add(Quiet(L.T("Cerrar Desklean"), Application.Current.Shutdown));
         _content.Children.Add(Engraving.Signature(_hub));
+        var version = Ui.Words($"Desklean {App.Version}", 13, "GlassSoft");
+        (version.HorizontalAlignment, version.Margin) = (HorizontalAlignment.Center, new Thickness(0, 12, 0, 4));
+        _content.Children.Add(version);
+
+        void Keys(string name, string keys, string other, Func<bool> works, Action<HubSettings, string> set)
+        {
+            KeyBox box = null!;
+            box = new KeyBox(_desk, name, keys, to =>
+            {
+                if (to.Length > 0 && to == other) return L.T("Ese ya lo usa el otro atajo");
+                _hub.ChangeSettings(x => set(x, to));
+                _desk.Listen(true);
+                if (works()) { Dispatcher.BeginInvoke(Build); return null; }
+                // The one before keeps working.
+                _hub.ChangeSettings(x => set(x, keys));
+                _desk.Listen(true);
+                return Taken(to);
+            });
+            box.Refused += why => { refused.Text = why; See(); };
+            DockPanel.SetDock(box, Dock.Right);
+            var words = Ui.Words(name, 15);
+            words.VerticalAlignment = VerticalAlignment.Center;
+            _content.Children.Add(new DockPanel { Margin = new Thickness(0, 0, 0, 8), Children = { box, words } });
+        }
     }
+
+    private static string Taken(string keys) => L.F($"{Shortcut.Parse(keys)?.Shown} lo usa otro programa. Elige otras teclas");
 }
 
 /// <summary>Says what to do while the bars are being arranged.</summary>

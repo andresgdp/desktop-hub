@@ -10,7 +10,7 @@ public sealed record FoundArtwork(string? Cover, string? Hero, string? Logo)
 }
 
 /// <summary>A possible cover. Exact means that its title is the one that was searched for.</summary>
-public sealed record CoverChoice(string Title, string Source, string Url, string Preview, bool Exact);
+public sealed record CoverChoice(string Title, string Source, string Url, string Preview, bool Exact, string? Product = null);
 
 /// <summary>
 /// Finds artwork by title. Epic games use the image list that the Epic launcher keeps on disk; the rest are
@@ -35,19 +35,54 @@ public sealed class OnlineArtwork(string folder)
         var appId = game.Id.StartsWith("steam:", StringComparison.Ordinal) ? game.Id[6..] : await SearchSteamAsync(game.Title, ct);
         if (appId is null)
         {
-            return new FoundArtwork(await FromStoreAsync(game, ct), null, null);
+            return await FromStoreAsync(game, true, ct);
         }
 
         var root = $"https://shared.steamstatic.com/store_item_assets/steam/apps/{appId}/";
-        return new FoundArtwork(
-            await SaveAsync(root + "library_600x900_2x.jpg", game.Id, "cover", ct) ?? await SaveAsync(root + "library_600x900.jpg", game.Id, "cover", ct)
-                ?? await FromStoreAsync(game, ct),
-            await SaveAsync(root + "library_hero.jpg", game.Id, "hero", ct),
-            await SaveAsync(root + "logo.png", game.Id, "logo", ct));
+        var cover = await SaveAsync(root + "library_600x900_2x.jpg", game.Id, "cover", ct) ?? await SaveAsync(root + "library_600x900.jpg", game.Id, "cover", ct);
+        var hero = await SaveAsync(root + "library_hero.jpg", game.Id, "hero", ct);
+        var logo = await SaveAsync(root + "logo.png", game.Id, "logo", ct);
+        if (cover is not null && hero is not null) return new FoundArtwork(cover, hero, logo);
+        var store = await FromStoreAsync(game, cover is null, ct);
+        return new FoundArtwork(cover ?? store.Cover, hero ?? store.Hero, logo);
     }
 
-    private async Task<string?> FromStoreAsync(HubGame game, CancellationToken ct) =>
-        (await FromMicrosoftAsync(game.Title, ct)).FirstOrDefault(c => c.Exact) is { } exact ? await SaveCoverAsync(exact, game.Id, ct) : null;
+    /// <summary>Only the wide picture for the background of the library, for a game that already has a cover.</summary>
+    public async Task<string?> FindHeroAsync(HubGame game, CancellationToken ct = default)
+    {
+        if (await SearchSteamAsync(game.Title, ct) is { } appId
+            && await SaveAsync($"https://shared.steamstatic.com/store_item_assets/steam/apps/{appId}/library_hero.jpg", game.Id, "hero", ct) is { } hero) return hero;
+        return (await FromStoreAsync(game, false, ct)).Hero;
+    }
+
+    private async Task<FoundArtwork> FromStoreAsync(HubGame game, bool cover, CancellationToken ct)
+    {
+        if ((await FromMicrosoftAsync(game.Title, ct)).FirstOrDefault(c => c.Exact) is not { } exact) return new FoundArtwork(null, null, null);
+        return new FoundArtwork(cover ? await SaveCoverAsync(exact, game.Id, ct) : null, await StoreHeroAsync(exact, game.Id, ct), null);
+    }
+
+    /// <summary>The search of the store only brings covers; the wide art is in the page of the product.</summary>
+    private async Task<string?> StoreHeroAsync(CoverChoice choice, string gameId, CancellationToken ct)
+    {
+        if (choice.Product is not { } product) return null;
+        using var response = await Http.GetAsync($"https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds={Uri.EscapeDataString(product)}&market=US&languages=en-US", ct);
+        if (!response.IsSuccessStatusCode) return null;
+        return MicrosoftHero(await response.Content.ReadFromJsonAsync<JsonElement>(ct)) is { } url ? await SaveAsync(url, gameId, "hero", ct) : null;
+    }
+
+    /// <summary>The art without the title comes first, since the library writes it over the picture.</summary>
+    public static string? MicrosoftHero(JsonElement root)
+    {
+        if (!root.TryGetProperty("Products", out var products) || products.ValueKind != JsonValueKind.Array) return null;
+        var images = products.EnumerateArray()
+            .SelectMany(p => p.TryGetProperty("LocalizedProperties", out var l) && l.ValueKind == JsonValueKind.Array ? l.EnumerateArray() : default)
+            .SelectMany(l => l.TryGetProperty("Images", out var i) && i.ValueKind == JsonValueKind.Array ? i.EnumerateArray() : default).ToList();
+        foreach (var purpose in new[] { "SuperHeroArt", "TitledHeroArt" })
+            foreach (var image in images)
+                if (image.TryGetProperty("ImagePurpose", out var p) && p.GetString() == purpose && image.TryGetProperty("Uri", out var u) && u.GetString() is { Length: > 0 } address)
+                    return (address.StartsWith("//", StringComparison.Ordinal) ? "https:" + address : address).Split('?')[0] + "?w=2560&h=1440&q=90";
+        return null;
+    }
 
     /// <summary>Covers to choose from, the most likely first. A catalogue that does not answer is left out.</summary>
     public async Task<List<CoverChoice>> ChoicesAsync(string title, CancellationToken ct = default)
@@ -121,7 +156,8 @@ public sealed class OnlineArtwork(string folder)
                     if (address.StartsWith("//", StringComparison.Ordinal)) address = "https:" + address;
                     address = address.Split('?')[0];
                     if (result.All(r => !r.Url.StartsWith(address, StringComparison.Ordinal)))
-                        result.Add(new CoverChoice(t.GetString()!, "Microsoft Store", address + "?w=720&h=1080&q=90", address + "?w=240&h=360&q=80", SameGame(t.GetString()!, wanted)));
+                        result.Add(new CoverChoice(t.GetString()!, "Microsoft Store", address + "?w=720&h=1080&q=90", address + "?w=240&h=360&q=80", SameGame(t.GetString()!, wanted),
+                            e.TryGetProperty("ProductId", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null));
                 }
             }
             foreach (var p in e.EnumerateObject()) Walk(p.Value);

@@ -178,17 +178,24 @@ public abstract class GlassDialog : Window
     private readonly Desk _desk;
     private readonly double _width, _height;
     private int _dress;
+    /// <summary>The monitor it opens on: that of the pointer.</summary>
+    protected Display Home { get; }
+    protected double Dpi => VisualTreeHelper.GetDpi(this).DpiScaleX;
+    protected Rect Area => Home.Area(Dpi);
     protected Grid Body { get; } = new() { Margin = new Thickness(0, 14, 0, 0) };
 
     protected GlassDialog(Desk desk, string title, double width, double height)
     {
         _desk = desk;
         this.Speaking();
-        var area = SystemParameters.WorkArea;
-        (_width, _height) = (width, Math.Min(height, area.Height - 40));
-        (Width, Height, Title) = (_width + 2 * Pad, _height + 2 * Pad, title);
         (WindowStyle, AllowsTransparency, Background, ResizeMode, ShowInTaskbar, UseLayoutRounding) = (WindowStyle.None, true, null, ResizeMode.NoResize, false, true);
         WindowStartupLocation = WindowStartupLocation.Manual;
+        Home = Displays.At(Native.Cursor());
+        // On its monitor before it is measured, which may have another scale.
+        if (!Home.Primary) Native.SetWindowPos(new WindowInteropHelper(this).EnsureHandle(), 0, Home.Work.X + 40, Home.Work.Y + 40, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+        var area = Area;
+        (_width, _height) = (width, Math.Min(height, area.Height - 40));
+        (Width, Height, Title) = (_width + 2 * Pad, _height + 2 * Pad, title);
         Left = area.Left + (area.Width - Width) / 2;
         Top = area.Top + (area.Height - Height) / 2;
         Ui.Tone(Resources, light: false);
@@ -268,10 +275,11 @@ public abstract class GlassDialog : Window
     internal static async Task DressAsync(Glass glass, GlassConfig look, Rect window, double pad, Func<bool> wanted)
     {
         var calm = new GlassConfig { Blur = Math.Max(30, look.Blur), Refraction = look.Refraction, Tint = Math.Max(58, look.Tint), Rim = look.Rim, Round = look.Round, Prism = look.Prism, Shadow = Math.Max(40, look.Shadow), Bright = 0 };
-        var shot = await Desk.ShootAsync(window);
+        var dpi = VisualTreeHelper.GetDpi(glass).DpiScaleX;
+        var shot = await Desk.ShootAsync(window, dpi);
         var image = await Task.Run(() => shot.Blurred(calm.Blur));
         if (!wanted()) return;
-        glass.Dress(image, Desk.LightAt(shot, window.Left, window.Top), shot.LightColor, Desk.TintColor(look, shot, light: false), calm);
+        glass.Dress(image, Desk.LightAt(shot, window.Left, window.Top, dpi), shot.LightColor, Desk.TintColor(look, shot, light: false), calm);
         glass.Move(Blob.From(new Rect(pad, pad, window.Width - 2 * pad, window.Height - 2 * pad), 34 * look.Round / 100), default, animate: false);
     }
 

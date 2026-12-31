@@ -225,10 +225,11 @@ public sealed class TasksPage : BarPage
         var (place, box) = Field(task.Text, L.T("Tarea"), 15.5, lines: true);
         (box.AcceptsReturn, place.VerticalAlignment, place.Margin) = (false, VerticalAlignment.Center, new Thickness(0, 6, 6, 6));
         if (done) (box.TextDecorations, box.Opacity) = (TextDecorations.Strikethrough, 0.6);
+        var was = task.Text;
         box.TextChanged += (_, _) => { task.Text = box.Text; Hub.NotesChanged(); };
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; _new.Focus(); } };
         // Clearing the text is another way to remove a task.
-        box.LostKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(() => { if (string.IsNullOrWhiteSpace(task.Text) && !box.IsKeyboardFocused && _tasks.Remove(task)) Changed(); });
+        box.LostKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(() => { if (string.IsNullOrWhiteSpace(task.Text) && !box.IsKeyboardFocused && _tasks.Contains(task)) { task.Text = was; Remove(task); } });
 
         var remove = Ui.IconPress(Ui.CloseIcon, L.T("Borrar tarea"), () => Remove(task), 32, 16);
         var more = Ui.IconPress(Ui.MoreIcon, L.T("Más opciones de la tarea"), () => { }, 32, 18);
@@ -254,10 +255,19 @@ public sealed class TasksPage : BarPage
 
     private void Remove(TaskItem task)
     {
-        _tasks.Remove(task);
+        var at = _tasks.IndexOf(task);
+        if (at < 0) return;
+        _tasks.RemoveAt(at);
         Changed();
-        Bar.Say(L.T("Tarea borrada"));
+        Hub.Undoable(L.T("Tarea borrada"), () =>
+        {
+            _tasks.Insert(Math.Min(at, _tasks.Count), task);
+            Hub.NotesChanged();
+            Desk.Current?.RenewPages();
+        });
     }
+
+    public void Renew() => Build();
 
     private ContextMenu Options(TaskItem task, List<TaskItem> shown, Action edit)
     {

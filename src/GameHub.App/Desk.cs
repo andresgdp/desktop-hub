@@ -47,9 +47,10 @@ public sealed class Desk : IDisposable
         _marker = new HwndSource(new HwndSourceParameters("Desklean.Marker", 0, 0) { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = (int)Native.WS_EX_TOOLWINDOW });
         Native.SetWindowPos(_marker.Handle, Native.HWND_BOTTOM, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         _marker.AddHook(OnMessage);
-        const uint keys = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT;
-        LibraryKeyWorks = Native.RegisterHotKey(_marker.Handle, LibraryKey, keys, 'G');
-        SearchKeyWorks = Native.RegisterHotKey(_marker.Handle, SearchKey, keys, 0x20);
+        Listen(true);
+        _tray = new Tray(_marker.Handle, Search, TrayMenu);
+        hub.Notified += told => Notice.Show(this, told);
+        _edges.Tick += (_, _) => WatchEdges();
         _onForeground = (_, _, _, _, _, _, _) => { FollowDesktop(); _calm = 0; foreach (var dock in _docks.Values) dock.LookBehind(); };
         _hook = Native.SetWinEventHook(EventForeground, EventForeground, 0, _onForeground, 0, 0, 0);
         _changes = new WallpaperWatch(() => _ = ChangeAsync());
@@ -60,7 +61,7 @@ public sealed class Desk : IDisposable
             foreach (var dock in _docks.Values) dock.LookBehind();
             if (++_beats % 10 != 0) return;
             _changes.Follow();
-            var source = Wallpaper.Source();
+            var source = LookForEngines();
             if (source == _source) return;
             // The announcement was missed.
             _ = ChangeAsync();
@@ -82,14 +83,13 @@ public sealed class Desk : IDisposable
     }
 
     public static Desk? Current { get; private set; }
-    public static bool LibraryKeyWorks { get; private set; }
-    public static bool SearchKeyWorks { get; private set; }
     public Hub Hub { get; }
     public Pulse Pulse => _pulse;
     public bool ShowingDesktop { get; private set; }
-    /// <summary>A game or a film fills the screen: not even the bars that are always in view go over it.</summary>
-    public bool FullScreen { get; private set; }
-    public event Action<string?>? LibraryRequested;
+    /// <summary>The monitor that a game or a film fills, if any: not even the bars that are always in view go over it.</summary>
+    public Display? Filled { get; private set; }
+    /// <summary>With the game to show, if any, and whether it is for its settings.</summary>
+    public event Action<string?, bool>? LibraryRequested;
 
     public void Start()
     {
@@ -101,8 +101,9 @@ public sealed class Desk : IDisposable
         _live.Tick += (_, _) => _ = FollowWallpaperAsync();
         _live.Start();
         // Otherwise the first look would take the current wallpaper for a new one.
-        _source = Wallpaper.Source();
+        _source = LookForEngines();
         _drift.Start();
+        _edges.Start();
     }
 
     public event Action? WallpaperChanged;
@@ -120,7 +121,7 @@ public sealed class Desk : IDisposable
         foreach (var dock in _docks.Values) dock.Order();
     }
 
-    /// <summary>What the bars take up of a place of the screen now.</summary>
+    /// <summary>What the bars take up of a place of the screen now. Both in pixels.</summary>
     public double Taken(Rect place) => _docks.Values.Select(d => Rect.Intersect(d.Shape, place)).Where(r => !r.IsEmpty).Sum(r => r.Width * r.Height);
     public bool IsDock(nint window) => _docks.Values.Any(d => d.Handle == window);
 
@@ -150,7 +151,7 @@ public sealed class Desk : IDisposable
             last = shot;
             if (steady && clock.ElapsedMilliseconds > 350) break;
         }
-        _source = Wallpaper.Source();
+        _source = LookForEngines();
         foreach (var dock in _docks.Values) dock.Wear();
         WallpaperChanged?.Invoke();
         // Some wallpapers fade in slowly or load late.
@@ -170,30 +171,48 @@ public sealed class Desk : IDisposable
         var turn = _change;
         try
         {
-            var shot = await Task.Run(() => Wallpaper.Take(new Int32Rect(0, 0, 1, 1)));
-            if (turn != _change) return;
-            foreach (var dock in _docks.Values) dock.Compare(shot);
+            foreach (var group in _docks.Values.GroupBy(d => d.Home.Bounds).ToList())
+            {
+                var shot = await Task.Run(() => Wallpaper.Take(new Int32Rect(group.Key.X, group.Key.Y, 1, 1)));
+                if (turn != _change) return;
+                foreach (var dock in group) dock.Compare(shot);
+            }
         }
         finally { _looking = false; }
     }
 
     private async Task FollowWallpaperAsync()
     {
-        if (_following || FullScreen || _source == 0) return;
-        var docks = _docks.Values.Where(d => d.FollowsWallpaper).ToList();
+        if (_following || _engines.Count == 0) return;
+        var docks = _docks.Values.Where(d => !d.Hushed && _engines.ContainsKey(d.Home.Bounds) && d.FollowsWallpaper).ToList();
         // Nothing moves, or nothing of it can be seen: looking once a second is enough.
         _live.Interval = TimeSpan.FromMilliseconds(docks.Count == 0 ? 1000 : 100);
         if (docks.Count == 0) return;
         _following = true;
         try
         {
-            var (turn, engine) = (_change, _source);
-            var areas = docks.ConvertAll(d => d.Around_());
-            var seen = await Task.Run(() => Wallpaper.Follow(engine, areas));
-            if (seen is null || turn != _change) return;
-            for (var i = 0; i < docks.Count; i++) docks[i].FollowWallpaper(seen[i], areas[i]);
+            var turn = _change;
+            foreach (var group in docks.GroupBy(d => d.Home.Bounds))
+            {
+                if (!_engines.TryGetValue(group.Key, out var engine)) continue;
+                var here = group.ToList();
+                var areas = here.ConvertAll(d => d.Around_());
+                var seen = await Task.Run(() => Wallpaper.Follow(engine, group.Key, areas));
+                if (turn != _change) return;
+                for (var i = 0; i < here.Count && seen is not null; i++) here[i].FollowWallpaper(seen[i], areas[i]);
+            }
         }
         finally { _following = false; }
+    }
+
+    // The windows in which the engine draws, by monitor.
+    private Dictionary<Int32Rect, nint> _engines = [];
+
+    /// <summary>Finds them again, and returns that of the main monitor.</summary>
+    private nint LookForEngines()
+    {
+        _engines = Displays.All.Select(d => (d.Bounds, Window: Wallpaper.Source(d.Bounds))).Where(d => d.Window != 0).ToDictionary(d => d.Bounds, d => d.Window);
+        return _engines.GetValueOrDefault(Displays.Primary.Bounds);
     }
 
     private bool _watching;
@@ -216,9 +235,12 @@ public sealed class Desk : IDisposable
                 var (any, moved) = (false, false);
                 foreach (var dock in _docks.Values.ToList())
                 {
-                    if (FullScreen || dock.Watches() is not { } look) continue;
+                    if (dock.Hushed || dock.Watches() is not { } look) continue;
                     any = true;
-                    if (await Backdrop.LookAsync(look.Area, look.Pane, [.. _docks.Values.Select(d => d.Handle).Union(look.Above)], look.Last, look.Blur) is not { } scene) continue;
+                    var covers = Cover.Count;
+                    if (await Backdrop.LookAsync(look.Area, look.Pane, [.. _docks.Values.Select(d => d.Handle).Union(look.Above).Union(Cover.Copies)], look.Last, look.Blur) is not { } scene) continue;
+                    // The copy of a bar that appeared meanwhile may be in the picture. The next look leaves it out.
+                    if (covers != Cover.Count) continue;
                     moved |= scene.Image is not null;
                     dock.See(scene, look.Area);
                 }
@@ -261,7 +283,9 @@ public sealed class Desk : IDisposable
     /// <summary>A bar was moved, joined or taken apart with the mouse.</summary>
     public event Action? Moved;
     public void TellMoved() => Moved?.Invoke();
+    /// <param name="p">In pixels.</param>
     public DockWindow? HubAt(Point p, DockWindow? except) => _docks.Values.FirstOrDefault(d => d != except && d.Covers(p));
+    /// <summary>In pixels.</summary>
     public Rect? WhereIs(string dockId) => _docks.TryGetValue(dockId, out var dock) ? dock.Shape : null;
     public DockWindow? Bar(string dockId) => _docks.GetValueOrDefault(dockId);
     public void Peek(string dockId) => _docks.GetValueOrDefault(dockId)?.Peek();
@@ -293,9 +317,85 @@ public sealed class Desk : IDisposable
         note.Present();
     }
 
-    public void OpenLibrary(string? gameId = null) => LibraryRequested?.Invoke(gameId);
+    public void OpenLibrary(string? gameId = null) => LibraryRequested?.Invoke(gameId, false);
+    public void OpenLibrarySettings() => LibraryRequested?.Invoke(null, true);
 
     public void Search() => (_docks.GetValueOrDefault("main") ?? _docks.Values.FirstOrDefault())?.BeginSearch();
+
+    /// <summary>Opens the bar of a tab with that tab in view, until the user leaves it.</summary>
+    public void Visit(HubSection section) => _docks.GetValueOrDefault(section.DockId)?.Visit(section.Id);
+
+    /// <summary>What is written was changed from outside of its page.</summary>
+    public void RenewPages()
+    {
+        foreach (var dock in _docks.Values) dock.RenewPage();
+    }
+
+    // ---- Shortcuts ----
+
+    public static bool LibraryKeyWorks { get; private set; }
+    public static bool SearchKeyWorks { get; private set; }
+
+    /// <summary>Takes the shortcuts, or leaves them alone while another is being chosen.</summary>
+    public void Listen(bool yes)
+    {
+        Native.UnregisterHotKey(_marker.Handle, LibraryKey);
+        Native.UnregisterHotKey(_marker.Handle, SearchKey);
+        if (!yes) return;
+        SearchKeyWorks = Take(SearchKey, Hub.Settings.SearchKeys);
+        LibraryKeyWorks = Take(LibraryKey, Hub.Settings.LibraryKeys);
+
+        // None at all also works: it is what the user wanted.
+        bool Take(int id, string keys) => Shortcut.Parse(keys) is not { } keysTo || Native.RegisterHotKey(_marker.Handle, id, keysTo.Modifiers | Native.MOD_NOREPEAT, keysTo.Code);
+    }
+
+    // ---- The way in when windows cover the bars ----
+
+    private readonly Tray _tray;
+    private readonly DispatcherTimer _edges = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
+    private Point _restsAt;
+    private long _restsSince, _leftAt;
+    // It already answered to this visit to the edge.
+    private bool _answered;
+    private DockWindow? _called;
+
+    private void TrayMenu()
+    {
+        var menu = Ui.Menu();
+        menu.Item(L.T("Abrir la barra"), Search);
+        menu.Item(L.T("Abrir la biblioteca de juegos"), () => OpenLibrary());
+        menu.Line();
+        menu.Item(L.T("Personalizar el hub…"), () => Personalize("main"));
+        menu.Item(L.T("Configuración…"), Configure);
+        menu.Line();
+        menu.Item(L.T("Cerrar Desklean"), Application.Current.Shutdown);
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        Track(menu);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// The pointer resting against an edge of the screen brings forward the bar that is there under other windows. It has
+    /// to rest: a tab of the browser or a scroll bar at that edge is reached and pressed in less time.
+    /// </summary>
+    private void WatchEdges()
+    {
+        var (at, now) = (Native.Cursor(), Environment.TickCount64);
+        if (_called is { } dock)
+        {
+            // Once the pointer is on it, it closes by itself like any other time.
+            if (dock.IsMouseOver || !_docks.ContainsValue(dock)) _called = null;
+            else if (dock.Reaches(at)) _leftAt = now;
+            else if (now - _leftAt > 500) { dock.Dismiss(); _called = null; }
+            return;
+        }
+        if (Math.Abs(at.X - _restsAt.X) + Math.Abs(at.Y - _restsAt.Y) > 10 || Native.ButtonDown()) { (_restsAt, _restsSince) = (at, now); return; }
+        if (now - _restsSince < 360 || !Hub.Settings.EdgeOpens) return;
+        if (_docks.Values.FirstOrDefault(d => d.AtEdge(at)) is not { } there) { _answered = false; return; }
+        if (_answered || !there.IsCovered) return;
+        (_answered, _called, _leftAt) = (true, there, now);
+        there.Reveal();
+    }
 
     public void Personalize(string dockId, string page = "lugar")
     {
@@ -364,13 +464,14 @@ public sealed class Desk : IDisposable
     {
         var showing = Native.DesktopCovers(_marker.Handle);
         var full = Native.FullScreen();
-        if (showing == ShowingDesktop && full == FullScreen) return;
-        (ShowingDesktop, FullScreen) = (showing, full);
+        if (showing == ShowingDesktop && full == Filled) return;
+        (ShowingDesktop, Filled) = (showing, full);
         foreach (var dock in _docks.Values) dock.Order();
     }
 
     private nint OnMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
+        if (_tray?.Hear(message, lParam) == true) { handled = true; return 0; }
         switch (message)
         {
             case Native.WM_HOTKEY when wParam == LibraryKey: OpenLibrary(); handled = true; break;
@@ -381,6 +482,8 @@ public sealed class Desk : IDisposable
             case Native.WM_DISPLAYCHANGE or Native.WM_SETTINGCHANGE:
                 Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, () =>
                 {
+                    Displays.Refresh();
+                    _source = LookForEngines();
                     foreach (var dock in _docks.Values) { dock.Apply(); dock.Retake(); }
                 });
                 break;
@@ -389,16 +492,16 @@ public sealed class Desk : IDisposable
     }
 
     /// <summary>A still of the wallpaper behind a window, with the margin that the glass needs.</summary>
-    public static Task<WallShot> ShootAsync(Rect window)
+    /// <param name="dpi">How many pixels a unit of that window has.</param>
+    public static Task<WallShot> ShootAsync(Rect window, double dpi)
     {
-        var dpi = VisualTreeHelper.GetDpi(Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsLoaded) ?? (Visual)Current!._marker.RootVisual ?? new DrawingVisual()).DpiScaleX;
         window.Inflate(Glass.Margin_, Glass.Margin_);
         var area = new Int32Rect((int)Math.Round(window.X * dpi), (int)Math.Round(window.Y * dpi), (int)Math.Round(window.Width * dpi), (int)Math.Round(window.Height * dpi));
         return Task.Run(() => Wallpaper.Take(area));
     }
 
-    public static Point LightAt(WallShot shot, double left, double top) =>
-        new(shot.Light.X * SystemParameters.PrimaryScreenWidth - left, shot.Light.Y * SystemParameters.PrimaryScreenHeight - top);
+    public static Point LightAt(WallShot shot, double left, double top, double dpi) =>
+        new((shot.Screen.X + shot.Light.X * shot.Screen.Width) / dpi - left, (shot.Screen.Y + shot.Light.Y * shot.Screen.Height) / dpi - top);
 
     public static Color? Parse(string hex)
     {
@@ -427,6 +530,8 @@ public sealed class Desk : IDisposable
         _watch.Stop();
         _drift.Stop();
         _live.Stop();
+        _edges.Stop();
+        _tray.Dispose();
         _marker.Dispose();
     }
 }

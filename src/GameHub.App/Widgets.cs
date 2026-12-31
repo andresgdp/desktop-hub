@@ -128,8 +128,9 @@ public static class Widgets
     [
         (ClockStyle.Light, "Fina"), (ClockStyle.Bold, "Firme"), (ClockStyle.Classic, "Clásica"), (ClockStyle.Dots, "Puntos"),
         (ClockStyle.Stacked, "Apilada"), (ClockStyle.Words, "En palabras"), (ClockStyle.Analog, "Agujas"),
-        (ClockStyle.Roman, "Romana"), (ClockStyle.Numerals, "Números romanos"), (ClockStyle.Flip, "Tarjetas"), (ClockStyle.Ring, "Anillo"),
-        (ClockStyle.Orbit, "Órbita"), (ClockStyle.Bauhaus, "Geométrica"), (ClockStyle.Outline, "Contorno"), (ClockStyle.Duo, "Dúo"),
+        (ClockStyle.Flip, "Tarjetas"), (ClockStyle.Segments, "Segmentos"), (ClockStyle.Banner, "Titular"), (ClockStyle.Split, "Partida"),
+        (ClockStyle.Panel, "Con fecha"), (ClockStyle.Terminal, "Terminal"), (ClockStyle.Face, "De pared"), (ClockStyle.Icon, "Recortada"),
+        (ClockStyle.Thick, "Gruesa"), (ClockStyle.Minimal, "Mínima"), (ClockStyle.Twelve, "Doce puntos"),
     ];
 
     /// <summary>Null when the widget has nothing to say now, so it takes no room.</summary>
@@ -167,7 +168,7 @@ public static class Widgets
     {
         var hour = config.TwelveHour ? (t.Hour % 12 == 0 ? 12 : t.Hour % 12).ToString(L.Culture) : t.ToString("HH", L.Culture);
         var minute = t.ToString("mm", L.Culture);
-        if (Faces.Make(style, t, hour, minute, ink, soft, s, upright) is { } drawn) return drawn;
+        if (Faces.Make(style, t, config.TwelveHour, hour, minute, ink, soft, s, upright) is { } drawn) return drawn;
         if (style == ClockStyle.Analog) return Dial(t, ink, soft, 44 * s);
         if (style == ClockStyle.Words)
         {

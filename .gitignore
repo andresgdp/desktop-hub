@@ -4,3 +4,4 @@ obj/
 *.user
 publish/
 design/assets/
+dist/

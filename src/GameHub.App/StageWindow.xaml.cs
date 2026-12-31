@@ -41,8 +41,8 @@ public partial class StageWindow : Window
         foreach (var (sign, name, act) in new (string, string, Action)[]
         {
             (Ui.PlusIcon, L.T("Añadir juego"), () => OpenDrawer(new EditPanel(_hub, this, null))),
-            (Ui.GearIcon, L.T("Ajustes"), () => OpenDrawer(new SettingsPanel(_hub, this))),
-            (Ui.CloseIcon, L.T("Cerrar"), Dismiss),
+            (Ui.GearIcon, L.T("Ajustes de la biblioteca"), ShowSettings),
+            (Ui.CloseIcon, L.T("Cerrar"), Leave),
         })
         {
             var button = Ui.IconPress(sign, name, act, 44, 22);
@@ -60,7 +60,6 @@ public partial class StageWindow : Window
         hub.GamesChanged += OnGamesChanged;
         hub.RunningChanged += OnRunningChanged;
         hub.SettingsChanged += OnSettingsChanged;
-        hub.Notified += ShowMessage;
         PreviewKeyDown += OnKey;
         MouseWheel += (_, e) => { if (!DrawerOpen) Rail.Step(e.Delta < 0 ? 1 : -1); };
         MouseMove += OnParallax;
@@ -69,11 +68,14 @@ public partial class StageWindow : Window
             desk.WallpaperChanged += Restyle;
             Closed += (_, _) => desk.WallpaperChanged -= Restyle;
         }
-        Deactivated += (_, _) => { if (!DialogOpen) Dismiss(); };
+        // With something half written it waits behind for the user to come back.
+        Deactivated += (_, _) => { if (!DialogOpen && !Unsaved) Dismiss(); };
     }
 
     /// <summary>Set while a Windows file dialog is on top, so that losing focus to it does not close the stage.</summary>
     public bool DialogOpen { get; set; }
+    private EditPanel? Editing => DrawerOpen ? DrawerContent.Content as EditPanel : null;
+    private bool Unsaved => Editing?.Changed == true;
     private bool DrawerOpen => DrawerLayer.Visibility == Visibility.Visible;
     private HubGame? Current => _hub.Find(_selectedId);
 
@@ -91,9 +93,15 @@ public partial class StageWindow : Window
 
     private double _rest;
 
+    // It opens on the monitor in use.
+    private readonly Display _home = Displays.At(Native.Cursor());
+    private Rect Area => _home.Area(VisualTreeHelper.GetDpi(this).DpiScaleX);
+
     public async void Present()
     {
-        var area = SystemParameters.WorkArea;
+        // On its monitor before it is measured, which may have another scale.
+        if (!_home.Primary) Native.SetWindowPos(new WindowInteropHelper(this).EnsureHandle(), 0, _home.Work.X + 40, _home.Work.Y + 40, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+        var area = Area;
         double gap = Gap, most = area.Height - 2 * gap;
         var tall = _hub.Settings.StageSize == StageSize.FullArea ? most : Math.Min(most, Math.Max(640, area.Width * 0.36));
         (Width, Height, Left) = (area.Width - 2 * gap + 2 * Halo, tall + 2 * Halo, area.Left + gap - Halo);
@@ -118,6 +126,20 @@ public partial class StageWindow : Window
         if (_hub.Settings.Animations) Slide(Top, rest, 420, null);
     }
 
+    /// <summary>Closes it, unless there are changes to ask about first.</summary>
+    public void Leave()
+    {
+        if (!Unsaved) { Dismiss(); return; }
+        if (!IsActive) { Activate(); Native.SetForegroundWindow(new WindowInteropHelper(this).Handle); }
+        Editing!.Asking = true;
+    }
+
+    public void ShowSettings()
+    {
+        if (Unsaved) { Leave(); return; }
+        OpenDrawer(new SettingsPanel(_hub, this));
+    }
+
     public void Dismiss()
     {
         if (_closing) return;
@@ -125,7 +147,7 @@ public partial class StageWindow : Window
         Sounds.Play(Cue.Unstage);
         _pad.Dispose();
         if (!_hub.Settings.Animations) { Close(); return; }
-        var area = SystemParameters.WorkArea;
+        var area = Area;
         Slide(Top, _hub.Settings.StripEdge == StripEdge.Bottom ? area.Bottom : area.Top - Height, 200, Close);
     }
 
@@ -154,7 +176,6 @@ public partial class StageWindow : Window
         _hub.GamesChanged -= OnGamesChanged;
         _hub.RunningChanged -= OnRunningChanged;
         _hub.SettingsChanged -= OnSettingsChanged;
-        _hub.Notified -= ShowMessage;
         base.OnClosed(e);
     }
 
@@ -241,7 +262,6 @@ public partial class StageWindow : Window
         _selectedId = game.Id;
         var request = ++_request;
         var running = _hub.IsRunning(game.Id);
-        if (changed) Message.Visibility = Visibility.Collapsed;
 
         Play.Content = Text.Action(game, running);
         Play.IsEnabled = !running;
@@ -331,7 +351,7 @@ public partial class StageWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (DrawerOpen) CloseDrawer();
+            if (DrawerOpen) LeaveDrawer();
             else if (Search.Text.Length > 0) Search.Clear();
             else Dismiss();
             e.Handled = true;
@@ -372,7 +392,7 @@ public partial class StageWindow : Window
         if (!IsActive) return;
         if (DrawerOpen)
         {
-            if (pad.HasFlag(Pad.B)) CloseDrawer();
+            if (pad.HasFlag(Pad.B)) LeaveDrawer();
             return;
         }
         if (pad.HasFlag(Pad.Left)) Rail.Step(-1);
@@ -396,15 +416,12 @@ public partial class StageWindow : Window
         if (Current is { } game) _hub.Edit(game.Id, o => o.Favorite = !o.Favorite);
     }
 
-    private void ShowMessage(string text)
-    {
-        Message.Text = text;
-        Message.Visibility = Visibility.Visible;
-    }
-
     private void OpenDrawer(UIElement content)
     {
         DrawerContent.Content = content;
+        DrawerFoot.Child = (content as EditPanel)?.Foot;
+        DrawerFoot.Visibility = DrawerFoot.Child is null ? Visibility.Collapsed : Visibility.Visible;
+        DrawerScroll.ScrollToTop();
         DrawerLayer.Visibility = Visibility.Visible;
         if (_hub.Settings.Animations)
             DrawerMove.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(480, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = Ease });
@@ -415,7 +432,15 @@ public partial class StageWindow : Window
     {
         DrawerLayer.Visibility = Visibility.Collapsed;
         DrawerContent.Content = null;
+        DrawerFoot.Child = null;
         Keyboard.Focus(Rail);
+    }
+
+    /// <summary>Escape, or a click outside: with changes it asks what to do with them, and once more goes on editing.</summary>
+    private void LeaveDrawer()
+    {
+        if (Unsaved) Editing!.Asking = !Editing.Asking;
+        else CloseDrawer();
     }
 
     private void OnSearch(object sender, TextChangedEventArgs e)
@@ -435,5 +460,5 @@ public partial class StageWindow : Window
     private void OnPlay(object sender, RoutedEventArgs e) => PlaySelected();
     private void OnFavorite(object sender, RoutedEventArgs e) => ToggleFavorite();
     private void OnEdit(object sender, RoutedEventArgs e) { if (Current is { } game) OpenDrawer(new EditPanel(_hub, this, game)); }
-    private void OnDrawerOutside(object sender, MouseButtonEventArgs e) => CloseDrawer();
+    private void OnDrawerOutside(object sender, MouseButtonEventArgs e) => LeaveDrawer();
 }

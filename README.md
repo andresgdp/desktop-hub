@@ -4,7 +4,11 @@ Un escritorio de Windows sin iconos. En reposo solo hay una barra de cristal que
 
 ## Instalar
 
-Requiere Windows 10 u 11 y el SDK de .NET 10. Desde la carpeta del repositorio:
+Requiere Windows 10 u 11 de 64 bits. No hay instalador: descarga el zip de [Releases](https://github.com/andresgdp/desktop-hub/releases), extráelo en la carpeta donde vaya a quedarse y abre `Desklean.exe`. No hace falta instalar .NET. Como el programa no está firmado, Windows puede avisar la primera vez; se sigue con *Más información > Ejecutar de todas formas*.
+
+Para actualizar, cierra Desklean y reemplaza los archivos. Tus datos están en otra carpeta y se conservan.
+
+Si prefieres compilarlo, con el SDK de .NET 10 y desde la carpeta del repositorio:
 
 ```
 dotnet publish src/GameHub.App -c Release -o publish
@@ -18,7 +22,12 @@ La primera vez se abre una guía para elegir juegos, programas, carpetas, tabler
 | Acción | Cómo |
 |---|---|
 | Abrir la barra | Pasar el cursor por encima (o con un clic, si lo prefieres) |
-| Buscar en todo | `Ctrl+Alt+Espacio`, la lupa, o abrir la app otra vez |
+| Abrir la barra cuando las ventanas la tapan | El icono junto al reloj de Windows, el atajo de búsqueda, o dejar el cursor quieto contra el borde de la pantalla donde está la barra (salvo que en ese borde esté la barra de tareas) |
+| Buscar en todo: pestañas, juegos, notas, tareas y programas instalados | `Ctrl+Alt+Espacio`, la lupa, o abrir la app otra vez |
+| Deshacer al quitar, ocultar, borrar una tarea, cambiar de estilo o restablecer | El botón Deshacer del aviso |
+| Recuperar algo que quitaste de una pestaña | ⋯ en esa pestaña: de uno en uno, o todo |
+| Llevar una barra a otra pantalla | Arrastrarla, o Personalizar > Lugar, que muestra un mapa por pantalla |
+| Cambiar los atajos | Configuración |
 | Mantener abierta una pestaña | La chincheta de la barra abierta, clic derecho en la barra, o Personalizar > Barra |
 | Tener un hub siempre visible, por encima de las ventanas | El icono de capas de la barra abierta, o clic derecho en la barra. Se aparta solo ante un juego o vídeo a pantalla completa |
 | Cambiar el tamaño de un hub | Con el hub abierto, fijado o no, arrastrar sus bordes o esquinas; o Personalizar > Lugar > Tamaño al abrirse. Es el mismo tamaño; doble clic en un borde vuelve al normal |
@@ -35,8 +44,11 @@ La primera vez se abre una guía para elegir juegos, programas, carpetas, tabler
 | Editar una tarea | Clic en su texto, el lápiz, o ⋯ > Editar |
 | Adjuntar un documento | Arrastrarlo desde la barra a otro programa, o el botón de copiar |
 | Personalizar: lugar, barra, cristal y pestañas | El icono de controles, o clic derecho en la barra |
-| Configuración: cómo se abre, idioma, inicio con Windows, carátulas | El engranaje, o clic derecho en la barra |
+| Configuración: cómo se abre, idioma, atajos, sonidos, inicio con Windows, carátulas | El engranaje, o clic derecho en la barra |
 | Biblioteca de juegos a pantalla grande | `Ctrl+Alt+G` |
+| Ajustes de la biblioteca: tamaño, orden, color, carpeta de juegos | El engranaje de la biblioteca |
+
+Con varias pantallas, cada barra recuerda la suya. Si se desconecta, sus barras esperan en la principal y vuelven con ella.
 
 La barra se cierra al apartar el cursor, salvo que la fijes con la chincheta. Fijada, queda a la vista solo su contenido (las pestañas y los botones aparecen al acercar el cursor), detrás de las demás ventanas mientras no la uses, y al iniciar la app se abre en la pestaña que fijaste. Se ajusta a lo que contiene; si es más ancha que alta y no cabe todo, la rueda la recorre en horizontal.
 
@@ -52,7 +64,7 @@ En el tablero, `Ctrl+Z` deshace y `Ctrl+Mayús+Z` (o `Ctrl+Y`) rehace trazos, ta
 
 Mientras escribes, la barra no se cierra hasta pulsar `Esc` o hacer clic en otro sitio. Al eliminar un tablero o una lista sí se borra su contenido.
 
-En **Personalizar** se cambian el lugar (12 posiciones en un mapa con todas las barras, o cualquier otro arrastrando), el tamaño y la forma; los widgets (hora en quince estilos, fecha, clima, luna, saludo, música y memoria); el cristal (cinco estilos: cristalino, prisma, niebla, humo y sólido; transparencia, brillo, desenfoque, curvatura, arcoíris, luz, sombra, redondez, movimiento y color), y las pestañas, con nombre, icono o ambos. Cualquier pestaña puede tener su propia barra, que en reposo muestra su icono, su nombre, los dos o nada.
+En **Personalizar** se cambian el lugar (12 posiciones en un mapa con todas las barras, o cualquier otro arrastrando), el tamaño y la forma; los widgets (hora en dieciocho estilos, fecha, clima, luna, saludo, música y memoria); el cristal (cinco estilos: cristalino, prisma, niebla, humo y sólido; transparencia, brillo, desenfoque, curvatura, arcoíris, luz, sombra, redondez, movimiento y color), y las pestañas, con nombre, icono o ambos. Cualquier pestaña puede tener su propia barra, que en reposo muestra su icono, su nombre, los dos o nada.
 
 En la barra de juegos, las carátulas se deslizan con peso y crecen junto al cursor, con la rueda, al moverlo o al abrirse el hub. Se apaga en Configuración.
 
@@ -72,6 +84,8 @@ El centro del estilo cristalino es transparente de verdad: se ve el fondo tal cu
 - `src/GameHub.Core/Languages`: un archivo por idioma. La clave es el texto en español tal como está en el código, dentro de `L.T("…")` o `L.F($"…")`; una prueba avisa si falta alguno. Para otro idioma: su archivo, su línea en `L.All` y cómo dice la hora en `Moments.cs`.
 - `src/GameHub.App`: interfaz WPF.
   - `Desk` reúne las barras, los atajos y el orden entre ventanas; `DockWindow` es una barra.
+  - `Displays` conoce las pantallas; los lugares comunes a varias se cuentan en píxeles, porque cada una puede tener su escala.
+  - `Tray` es el icono junto al reloj; `Notice`, los avisos con su Deshacer; `Shortcut` y `KeyBox`, los atajos.
   - `Cover` tapa el instante en que una barra cambia de tamaño, para que no aparezca en otro sitio.
   - `Carry` mueve las barras y separa las pestañas; `Magnets` dibuja la línea de luz que marca dónde encajan; `Flow` da peso a las carátulas.
   - `Glass` y `Glass.hlsl` dibujan el cristal; `Wallpaper` captura el fondo, también el de Wallpaper Engine, y `Backdrop`, las ventanas que hay detrás de una barra.
@@ -88,7 +102,7 @@ Para añadir una plataforma, implementa `IGameDetector` y regístrala en `Librar
 
 ## Datos y privacidad
 
-Todo se guarda en `%LOCALAPPDATA%\Desklean` (o en `DesktopGameHub`, el nombre anterior, si ya tenías datos ahí): `hub.json`, `notes.json` (tableros y tareas), imágenes, miniaturas y `errors.log`.
+Todo se guarda en `%LOCALAPPDATA%\Desklean` (o en `DesktopGameHub`, el nombre anterior, si ya tenías datos ahí): `hub.json`, `notes.json` (tableros y tareas), imágenes, miniaturas y `errors.log`. Las carátulas, fondos e iconos que eliges se copian ahí, así que puedes mover o borrar los originales.
 
 Las claves del tablero se cifran con tu cuenta de Windows (DPAPI): no se pueden leer en otro PC ni con otra cuenta, así que no las guardes solo aquí. Las notas y tareas se guardan sin cifrar. Al copiar una clave, queda fuera del historial del portapapeles.
 
@@ -110,9 +124,15 @@ dotnet publish src/GameHub.App -c Release -o publish
 
 Hay que cerrar la app antes de publicar.
 
+El zip que se descarga lleva .NET dentro:
+
+```
+dotnet publish src/GameHub.App -c Release -r win-x64 --self-contained -o dist/Desklean
+```
+
 Para probar la app o la guía sin tocar tus datos, define `DESKLEAN_DATA` con otra carpeta antes de abrirla.
 
-Las fuentes Albert Sans, Doto e Instrument Serif se distribuyen con licencia SIL OFL; los textos están en `src/GameHub.App/Fonts`.
+Las fuentes Albert Sans, Bebas Neue, Doto e Instrument Serif se distribuyen con licencia SIL OFL; los textos están en `src/GameHub.App/Fonts`.
 
 ## Licencia
 

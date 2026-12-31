@@ -14,6 +14,11 @@ internal sealed class Cover
     private readonly nint _window, _copy, _bitmap;
     private int _frames;
 
+    /// <summary>How many there have been, to know whether one came up while the screen was being looked at.</summary>
+    public static int Count { get; private set; }
+    /// <summary>The copies in view. The bar may be raised over its own, which then would be seen through the glass.</summary>
+    public static HashSet<nint> Copies { get; } = [];
+
     private Cover(nint window, nint copy, nint bitmap) => (_window, _copy, _bitmap) = (window, copy, bitmap);
 
     /// <param name="area">What the window shows, in pixels of the screen.</param>
@@ -38,6 +43,8 @@ internal sealed class Cover
         ReleaseDC(0, screen);
         var copy = CreateWindowEx((int)(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE), "STATIC", null, popup | bitmapStyle, a.X, a.Y, a.Width, a.Height, 0, 0, 0, 0);
         if (copy == 0) { DeleteObject(bitmap); return null; }
+        Count++;
+        Copies.Add(copy);
         SendMessage(copy, setImage, 0, bitmap);
         Native.SetWindowPos(copy, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | show);
         UpdateWindow(copy);
@@ -55,6 +62,7 @@ internal sealed class Cover
         Cloak(_window, false);
         DwmFlush();
         DestroyWindow(_copy);
+        Copies.Remove(_copy);
         DeleteObject(_bitmap);
     }
 

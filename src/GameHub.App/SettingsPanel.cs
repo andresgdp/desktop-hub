@@ -12,10 +12,7 @@ public sealed class SettingsPanel : SidePanel
     public SettingsPanel(Hub hub, StageWindow stage) : base(hub, stage)
     {
         var s = hub.Settings;
-        Title(L.T("Ajustes"));
-
-        Check(L.T("Animaciones"), s.Animations, v => hub.ChangeSettings(x => x.Animations = v));
-        Check(L.T("Abrir con Windows"), hub.StartsWithWindows, v => hub.StartsWithWindows = v);
+        Title(L.T("Ajustes de la biblioteca"));
 
         Choices(L.T("La biblioteca aparece desde"), s.StripEdge, v => hub.ChangeSettings(x => x.StripEdge = v),
             (L.T("Abajo"), StripEdge.Bottom), (L.T("Arriba"), StripEdge.Top));
@@ -80,9 +77,8 @@ public sealed class SettingsPanel : SidePanel
         Add(complete);
         Children.Add(status);
         Label(L.T("Al completar imágenes se envía el nombre de esos juegos a las tiendas de Steam y Microsoft."));
-        if (!Desk.LibraryKeyWorks) Label(L.T("Otro programa ya usa Ctrl+Alt+G, así que el atajo no está disponible."));
-        Add(Button(L.T("Abrir carpeta de datos"), hub.OpenDataFolder));
-        Add(Button(L.T("Cerrar Desklean"), Application.Current.Shutdown));
+        Label(L.T("El idioma, los sonidos, los atajos y el resto del programa están en Configuración."));
+        Add(Button(L.T("Configuración…"), () => { stage.Dismiss(); Desk.Current?.Configure(); }));
     }
 
     private void Add(Button button)

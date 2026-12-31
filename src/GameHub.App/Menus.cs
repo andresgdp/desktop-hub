@@ -54,37 +54,45 @@ public static class Menus
         var hub = desk.Hub;
         var section = hub.Section(item.SectionId);
         var menu = Ui.Menu();
+        // Something installed that only the search has shown.
+        var loose = item.SectionId.Length == 0;
         menu.Item(L.T("Abrir"), () => { if (ItemLauncher.Open(item) is { } error) hub.Notify(error); }, !item.Missing);
         menu.Item(L.T("Mostrar en su carpeta"), () => { if (ItemLauncher.Reveal(item) is { } error) hub.Notify(error); });
         menu.Line();
         var others = hub.Settings.Sections.Where(s => s.Kind == SectionKind.Items && s.Id != item.SectionId).ToList();
         if (others.Count > 0)
         {
-            var move = menu.Item(L.T("Mover a"));
-            var add = menu.Item(L.T("Añadir también a"));
+            var move = loose ? null : menu.Item(L.T("Mover a"));
+            var add = menu.Item(loose ? L.T("Añadir a") : L.T("Añadir también a"));
             foreach (var other in others)
             {
-                move.Item(other.Name, () =>
+                move?.Item(other.Name, () =>
                 {
                     hub.EditLayout(s => Layout.SendItem(s, hub.Data, item, other.Id));
                     hub.Notify(L.F($"{item.Title} ahora está en {other.Name}"));
                 }, sign: Signs.For(other));
-                add.Item(other.Name, () => hub.AddPaths(other.Id, [item.Path]), sign: Signs.For(other));
+                add.Item(other.Name, () => Receive(desk, other, [item.Path]), sign: Signs.For(other));
             }
         }
-        menu.Item(section is null ? L.T("Quitar") : L.F($"Quitar de {section.Name}"), () =>
-        {
-            hub.EditLayout(s => Layout.RemoveItem(s, item));
-            hub.Notify(L.F($"{item.Title} ya no está aquí. El archivo sigue en su sitio"));
-        });
+        if (loose) return menu;
+        menu.Item(section is null ? L.T("Quitar") : L.F($"Quitar de {section.Name}"), () => TakeOut(hub, section, [item], L.F($"{item.Title} ya no está aquí. El archivo sigue en su sitio")));
         menu.Line();
         menu.Item(L.T("Cambiar nombre…"), () => Ask.Text(desk, L.T("Cambiar nombre"), L.T("Solo cambia aquí; el archivo no se toca."), item.Title, L.T("Guardar"), name => hub.EditItem(item.Id, o => o.Title = name)));
         var icon = menu.Item(L.T("Icono"));
-        icon.Item(L.T("Elegir una imagen…"), () => { if (PickImage() is { } file) hub.EditItem(item.Id, o => o.Icon = file); });
+        icon.Item(L.T("Elegir una imagen…"), () => { if (PickImage() is { } file) hub.EditItem(item.Id, o => o.Icon = hub.Keep(file)); });
         icon.Item(L.T("Volver al original"), () => hub.EditItem(item.Id, o => o.Icon = null), item.CustomIcon is not null);
         menu.Item(item.Pinned ? L.T("Dejar de fijar") : L.T("Fijar al principio"), () => hub.EditLayout(s => Layout.Pin(s, hub.Data, item, !item.Pinned)));
         if (section is not null) { Steps(menu, hub, section, item.Id); SortBy(menu, hub, section); }
         return menu;
+    }
+
+    /// <summary>Takes things out of a tab, and offers to leave it as it was.</summary>
+    private static void TakeOut(Hub hub, HubSection? section, IReadOnlyList<HubItem> items, string said)
+    {
+        if (section is null) { hub.EditLayout(s => { foreach (var item in items) Layout.RemoveItem(s, item); }); return; }
+        List<string> held = [.. section.Items], removed = [.. section.Removed], dropped = [.. section.Dropped], order = [.. section.Order];
+        hub.EditLayout(s => { foreach (var item in items) Layout.RemoveItem(s, item); });
+        hub.Undoable(said, () => hub.EditLayout(_ => (section.Items, section.Removed, section.Dropped, section.Order) = (held, removed, dropped, order)));
     }
 
     /// <summary>Sorts a whole section. Choosing any of these replaces the order made by hand.</summary>
@@ -130,7 +138,7 @@ public static class Menus
         if (section is not null) { Steps(menu, hub, section, game.Id); SortBy(menu, hub, section); }
         menu.Line();
         if (game.IsManual) menu.Item(L.T("Quitar juego"), () => hub.RemoveManual(game.Id));
-        else menu.Item(L.T("Ocultar"), () => { hub.Edit(game.Id, o => o.Hidden = true); hub.Notify(L.F($"{game.Title} está oculto. Puedes recuperarlo en la biblioteca")); });
+        else menu.Item(L.T("Ocultar"), () => { hub.Edit(game.Id, o => o.Hidden = true); hub.Undoable(L.F($"{game.Title} está oculto. Puedes recuperarlo en la biblioteca"), () => hub.Edit(game.Id, o => o.Hidden = false)); });
         return menu;
     }
 
@@ -197,13 +205,21 @@ public static class Menus
             var broken = hub.Items.Where(i => i.SectionId == section.Id && i.Missing).ToList();
             if (broken.Count > 0)
                 menu.Item(L.F($"Ocultar accesos rotos ({broken.Count})"), () =>
-                {
-                    hub.EditLayout(s => { foreach (var item in broken) Layout.RemoveItem(s, item); });
-                    hub.Notify(broken.Count == 1 ? L.T("1 acceso roto oculto. El archivo sigue en su carpeta") : L.F($"{broken.Count} accesos rotos ocultos. Los archivos siguen en su carpeta"));
-                });
+                    TakeOut(hub, section, broken, broken.Count == 1 ? L.T("1 acceso roto oculto. El archivo sigue en su carpeta") : L.F($"{broken.Count} accesos rotos ocultos. Los archivos siguen en su carpeta")));
             var hidden = hub.Data.Items.Where(i => i.Value.Hidden && section.Folders.Any(f => string.Equals("item:" + f.TrimEnd('\\'), Path.GetDirectoryName(i.Key[5..]) is { } d ? "item:" + d : "", StringComparison.OrdinalIgnoreCase))).ToList();
-            var gone = hidden.Count + section.Removed.Count;
-            if (gone > 0) menu.Item(L.F($"Recuperar lo que quitaste ({gone})"), () => { foreach (var (_, o) in hidden) o.Hidden = false; hub.EditLayout(_ => section.Removed.Clear()); });
+            // What is no longer on the disk cannot come back.
+            var gone = Layout.Gone(section).Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+            if (hidden.Count + gone.Count > 0)
+            {
+                var back = menu.Item(L.F($"Recuperar lo que quitaste ({hidden.Count + gone.Count})"));
+                foreach (var path in gone.Take(20)) back.Item(TitleOf(path), () => hub.EditLayout(s => Layout.Recover(s, hub.Data, section.Id, path))).ToolTip = path;
+                foreach (var (id, o) in hidden.Take(20)) back.Item(TitleOf(id[5..]), () => { o.Hidden = false; hub.EditLayout(_ => { }); });
+                if (hidden.Count + gone.Count > 1)
+                {
+                    back.Line();
+                    back.Item(L.T("Recuperar todo"), () => hub.EditLayout(s => { foreach (var (_, o) in hidden) o.Hidden = false; gone.ForEach(p => Layout.Recover(s, hub.Data, section.Id, p)); }));
+                }
+            }
         }
         if (!BarPage.Suits(section)) menu.Line();
         menu.Item(L.T("Cambiar nombre…"), () => Ask.Text(desk, L.T("Cambiar nombre"), L.T("Nombre de la pestaña"), section.Name, L.T("Guardar"), name => hub.EditLayout(_ => section.Name = name)));

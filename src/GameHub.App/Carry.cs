@@ -19,6 +19,8 @@ public sealed partial class DockWindow
     private bool _quiet;
     private bool _letGo, _called;
     private Vector _grab, _drive;
+    // The monitor under the hand, where it would stay.
+    private Display _ground = Displays.Primary;
     private Point _spotAt, _home, _aim;
     private int? _column, _row;
     private double _lastFrame, _letGoAt;
@@ -30,16 +32,19 @@ public sealed partial class DockWindow
 
     private double Dpi => VisualTreeHelper.GetDpi(this).DpiScaleX;
     private Point Pointer => (Point)((Vector)Native.Cursor() / Dpi);
-    /// <summary>The main pane on the screen.</summary>
-    public Rect Shape { get { var r = _a.Bounds; r.Offset(Left, Top); return r; } }
+    /// <summary>The monitor it is on, and the part of it that is free for the bars, in the units of this window.</summary>
+    public Display Home => Displays.Named(Config.Screen);
+    private Rect Area => Home.Area(Dpi);
+    /// <summary>The main pane on the screen, in pixels: each bar may be on a monitor with another scale.</summary>
+    public Rect Shape => Placed(_a.Bounds);
+    private Rect Placed(Rect r) => new((Left + r.X) * Dpi, (Top + r.Y) * Dpi, r.Width * Dpi, r.Height * Dpi);
     public string Id => _id;
 
-    /// <summary>True when that point of the screen is over the bar as it is now.</summary>
+    /// <summary>True when that point of the screen, in pixels, is over the bar as it is now.</summary>
     public bool Covers(Point p)
     {
-        var a = Shape;
-        if (_b.W > 1) { var b = _b.Bounds; b.Offset(Left, Top); if (b.Contains(p)) return true; }
-        return a.Contains(p);
+        if (_b.W > 1 && Placed(_b.Bounds).Contains(p)) return true;
+        return Shape.Contains(p);
     }
 
     /// <summary>Makes a piece of the bar move all of it when dragged. A plain click does <paramref name="click"/>.</summary>
@@ -93,6 +98,7 @@ public sealed partial class DockWindow
         _hover.Stop();
         (_carried, _letGo, _called, _wanted, _onto) = (true, false, false, false, null);
         _home = new Point(Left, Top);
+        _ground = Home;
         Mouse.OverrideCursor = Cursors.SizeAll;
         // It is carried closed, in the hand, and not with everything it holds.
         if (_open && !_pinned) SetOpen(false);
@@ -114,15 +120,17 @@ public sealed partial class DockWindow
     {
         do
         {
-            var engine = _drifts && Clear ? Wallpaper.Source() : 0;
-            if (await WallSheet.TakeAsync(engine, Look.Blur) is { } sheet && _carried)
+            var screen = _ground.Bounds;
+            var engine = _drifts && Clear ? Wallpaper.Source(screen) : 0;
+            if (await WallSheet.TakeAsync(engine, screen, Look.Blur) is { } sheet && _carried)
             {
                 _wall = sheet;
                 _glass.Follow(sheet.Behind(Around_()));
                 Trust();
             }
-            if (engine == 0) return;
-            await Task.Delay(80);
+            // Over another monitor there is another wallpaper.
+            while (engine == 0 && _carried && _ground.Bounds == screen) await Task.Delay(120);
+            if (engine != 0) await Task.Delay(80);
         }
         while (_carried);
     }
@@ -133,7 +141,8 @@ public sealed partial class DockWindow
         var step = Math.Min(0.032, time - _lastFrame);
         if (step <= 0) return;
         _lastFrame = time;
-        var area = SystemParameters.WorkArea;
+        if (!_letGo) _ground = Displays.At(Native.Cursor());
+        var area = _ground.Area(Dpi);
         var size = _a.Bounds.Size;
         if (!_letGo)
         {
@@ -145,7 +154,7 @@ public sealed partial class DockWindow
             (_aim.Y, _row) = Layout.Snap(at.Y, size.Height, area.Top, area.Bottom, Config.Gap, Magnets.Reach);
             // The place catches it.
             if (_column is not null && _column != before._column || _row is not null && _row != before._row) Sounds.Play(Cue.Snap);
-            LookForHub(p, time);
+            LookForHub(time);
         }
         // Held by a place it swings into it; loose, it follows the hand.
         var held = _letGo || _column is not null || _row is not null;
@@ -166,15 +175,15 @@ public sealed partial class DockWindow
         Native.SetWindowPos(_handle, 0, (int)Math.Round(_spotAt.X * dpi), (int)Math.Round(_spotAt.Y * dpi), 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
         if (_wall is not null) _glass.Follow(_wall.Behind(Around_()));
         var bar = new Rect(_spotAt.X + _a.X - size.Width / 2, _spotAt.Y + _a.Y - size.Height / 2, size.Width, size.Height);
-        _magnets?.Follow(_letGo || _onto is not null ? null : bar, Config.Gap, step);
+        _magnets?.Follow(_letGo || _onto is not null ? null : bar, area, dpi, Config.Gap, step);
         _tag?.Follow();
         if (_letGo && (time - _letGoAt > 0.7 || (goal - _spotAt).Length < 0.4 && _drive.Length < 8 && (_magnets?.Still ?? true))) Land();
     }
 
     /// <summary>A separate bar held for a moment over another one goes into it.</summary>
-    private void LookForHub(Point p, double time)
+    private void LookForHub(double time)
     {
-        var over = _id == "main" ? null : _desk.HubAt(p, except: this);
+        var over = _id == "main" ? null : _desk.HubAt(Native.Cursor(), except: this);
         if (over != _onto) { (_onto, _overSince) = (over, time); if (over is null) { _tag?.Close(); _tag = null; } }
         if (over is null || _tag is not null || time - _overSince < 0.35) return;
         _tag = new DragTag(null, "");
@@ -215,14 +224,16 @@ public sealed partial class DockWindow
             _desk.TellMoved();
             return;
         }
-        var area = SystemParameters.WorkArea;
+        var area = _ground.Area(Dpi);
         var size = _a.Bounds.Size;
         var bar = new Rect(_aim.X - size.Width / 2, _aim.Y - size.Height / 2, size.Width, size.Height);
         _landing = true;
         _hub.ChangeSettings(_ =>
         {
             _carried = false;
-            if (!_called) Layout.Drop(Config, _column, _row, (bar.Left - area.Left) / area.Width, (bar.Top - area.Top) / area.Height, (bar.Right - area.Left) / area.Width, (bar.Bottom - area.Top) / area.Height);
+            if (_called) return;
+            Config.Screen = _ground.Primary ? null : _ground.Id;
+            Layout.Drop(Config, _column, _row, (bar.Left - area.Left) / area.Width, (bar.Top - area.Top) / area.Height, (bar.Right - area.Left) / area.Width, (bar.Bottom - area.Top) / area.Height);
         });
         _landing = false;
         Stack();
@@ -265,7 +276,7 @@ public sealed partial class DockWindow
         void Look(object? sender, EventArgs e)
         {
             if (Native.EscapePressed()) { ended.TrySetResult(false); return; }
-            onto = _desk.HubAt(Pointer, except: null);
+            onto = _desk.HubAt(Native.Cursor(), except: null);
             tag.Say(onto == this ? L.T("Arrástrala fuera para separarla") : onto is not null && !last ? L.F($"Suelta para meterla en {onto.Called}") : leaves ? L.T("Suelta para dejarla aquí, en su propia barra") : L.T("Es la única pestaña de esta barra"));
         }
         CompositionTarget.Rendering += Look;
@@ -288,7 +299,9 @@ public sealed partial class DockWindow
             {
                 section.DockId = "main";
                 var dock = Layout.Separate(s, section.Id);
-                var area = SystemParameters.WorkArea;
+                var ground = Displays.At((Point)((Vector)at * Dpi));
+                dock.Screen = ground.Primary ? null : ground.Id;
+                var area = ground.Area(Dpi);
                 double w = 110 * dock.Size / 100, h = 64 * dock.Size / 100;
                 var (x, column) = Layout.Snap(at.X, w, area.Left, area.Right, dock.Gap, 3 * Magnets.Reach);
                 var (y, row) = Layout.Snap(at.Y, h, area.Top, area.Bottom, dock.Gap, 3 * Magnets.Reach);
@@ -310,6 +323,77 @@ public sealed partial class DockWindow
         var from = order.IndexOf(section);
         if (from < 0 || to == from || to >= order.Count) return;
         _hub.EditLayout(s => Layout.MoveSection(s, section.Id, s.Sections.IndexOf(order[to]) - s.Sections.IndexOf(section)));
+    }
+
+    // ---- Coming forward ----
+
+    /// <summary>A game or a film fills its monitor: nobody is to see it.</summary>
+    public bool Hushed => _desk.Filled is { } filled && filled == Home;
+
+    /// <summary>Windows of other programs lie over it.</summary>
+    public bool IsCovered => IsVisible && !_carried && !_desk.IsArranging && !Hushed && !(_open && Attended) && Native.Covered(_handle, Pixels(_a.Bounds));
+
+    /// <summary>The pointer, in pixels, rests against the edge of the screen where this bar is. Where the taskbar is, that edge is its own.</summary>
+    public bool AtEdge(Point p)
+    {
+        Rect all = Home.Whole(1), work = Home.Area(1), bar = Shape;
+        if (!all.Contains(p)) return false;
+        return Config.Edge switch
+        {
+            DockEdge.Top => p.Y < all.Top + 2 && work.Top == all.Top, DockEdge.Bottom => p.Y >= all.Bottom - 2 && work.Bottom == all.Bottom,
+            DockEdge.Left => p.X < all.Left + 2 && work.Left == all.Left, _ => p.X >= all.Right - 2 && work.Right == all.Right,
+        } && (Upright ? p.Y >= bar.Top && p.Y <= bar.Bottom : p.X >= bar.Left && p.X <= bar.Right);
+    }
+
+    /// <summary>Over the bar, or between it and its edge of the screen.</summary>
+    public bool Reaches(Point p)
+    {
+        var all = Home.Whole(1);
+        var zone = Shape;
+        if (_b.W > 1) zone.Union(Placed(_b.Bounds));
+        zone.Inflate(16 * Dpi, 16 * Dpi);
+        zone.Union(Config.Edge switch
+        {
+            DockEdge.Top => new Point(zone.Left, all.Top), DockEdge.Bottom => new Point(zone.Left, all.Bottom),
+            DockEdge.Left => new Point(all.Left, zone.Top), _ => new Point(all.Right, zone.Top),
+        });
+        return zone.Contains(p);
+    }
+
+    /// <summary>Opens over the windows without the pointer on it.</summary>
+    public void Reveal()
+    {
+        (_quiet, _wanted) = (false, true);
+        _hover.Stop();
+        SetOpen(true);
+        Stack();
+    }
+
+    public void Dismiss() => Follow(false, force: true);
+
+    /// <summary>Opens with that tab, and stays until the user presses Escape or clicks elsewhere.</summary>
+    public void Visit(string section)
+    {
+        if (_searching) EndSearch(close: false);
+        ShowSection(section);
+        Reveal();
+        Listen();
+    }
+
+    public void RenewPage() => (_page as TasksPage)?.Renew();
+
+    /// <summary>On a monitor with another scale, everything is measured again.</summary>
+    protected override void OnDpiChanged(DpiScale before, DpiScale now)
+    {
+        base.OnDpiChanged(before, now);
+        var by = before.DpiScaleX / now.DpiScaleX;
+        if (_carried) (_spotAt, _home, _drive) = ((Point)((Vector)_spotAt * by), (Point)((Vector)_home * by), _drive * by);
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_handle == 0 || _carried) return;
+            Arrange(animate: false);
+            Retake();
+        });
     }
 
     /// <summary>Opens for a moment, to see what a change does.</summary>

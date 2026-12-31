@@ -33,7 +33,7 @@ internal sealed class WallpaperWatch : IDisposable
     /// <summary>Finds the engine again if it has started, stopped or restarted.</summary>
     public void Follow()
     {
-        var window = Wallpaper.Source();
+        var window = Wallpaper.AnySource();
         var process = 0;
         if (window != 0) GetWindowThreadProcessId(window, out process);
         if (process == _process || process == 0) return;

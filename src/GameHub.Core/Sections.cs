@@ -9,7 +9,7 @@ public enum ItemSort { Auto, Name, Newest, Oldest, Type }
 public enum DockEdge { Bottom, Top, Left, Right }
 public enum DockShape { Bar, Drop, Line }
 public enum WidgetKind { Clock, Date, Weather, Moon, Greeting, Music, Memory }
-public enum ClockStyle { Light, Bold, Stacked, Words, Analog, Classic, Dots, Roman, Numerals, Flip, Ring, Orbit, Bauhaus, Outline, Duo }
+public enum ClockStyle { Light, Bold, Stacked, Words, Analog, Classic, Dots, Flip, Segments, Face, Icon, Thick, Minimal, Twelve, Panel, Banner, Terminal, Split }
 public enum GlassColor { Wallpaper, Neutral, Custom }
 /// <summary>How the glass moves: without rebound, flowing, or springy.</summary>
 public enum GlassMotion { Calm, Liquid, Elastic }
@@ -32,6 +32,8 @@ public sealed class HubSection
     public List<string> Items { get; set; } = [];
     /// <summary>Paths of its folders that the user does not want in this section.</summary>
     public List<string> Removed { get; set; } = [];
+    /// <summary>Paths added by hand and taken out again, the last one at the end, to offer them back.</summary>
+    public List<string> Dropped { get; set; } = [];
     /// <summary>Ids of its items or games as the user arranged them. Empty leaves the one of <see cref="Sort"/>.</summary>
     public List<string> Order { get; set; } = [];
     /// <summary>Only for items; games follow the setting they share with the library.</summary>
@@ -46,6 +48,8 @@ public sealed class HubSection
 public sealed class DockConfig
 {
     public required string Id { get; set; }
+    /// <summary>The monitor it is on, by the name Windows gives to the device. Null is the main one, whichever that is.</summary>
+    public string? Screen { get; set; }
     public DockEdge Edge { get; set; } = DockEdge.Bottom;
     /// <summary>0 start, 1 center, 2 end.</summary>
     public int Align { get; set; } = 1;
@@ -75,6 +79,13 @@ public sealed class DockConfig
     public SignLook Sign { get; set; } = SignLook.Icon;
     /// <summary>Id of the section with which the bar stays open. Null, as by default, closes it when the pointer leaves.</summary>
     public string? Pinned { get; set; }
+
+    public DockConfig Copy()
+    {
+        var copy = (DockConfig)MemberwiseClone();
+        copy.Widgets = [.. Widgets];
+        return copy;
+    }
 }
 
 public sealed class GlassConfig
@@ -104,6 +115,19 @@ public sealed class GlassConfig
 
     /// <summary>What lies behind is seen sharp through it.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool TooClear => this is { Blur: < 6, Tint: < 70 };
+
+    public GlassConfig Copy() => (GlassConfig)MemberwiseClone();
+
+    /// <summary>Every value is still the one its style came with.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Untouched
+    {
+        get
+        {
+            var plain = Copy();
+            plain.Apply(Style);
+            return (Blur, Refraction, Tint, Rim, Bright, Prism, Shadow) == (plain.Blur, plain.Refraction, plain.Tint, plain.Rim, plain.Bright, plain.Prism, plain.Shadow);
+        }
+    }
 
     /// <summary>The same glass turned into fog. It keeps its colour, its shape and its movement.</summary>
     public GlassConfig Foggy()
@@ -140,6 +164,23 @@ public sealed class GlassConfig
         Style = style;
         (Blur, Refraction, Tint, Rim, Bright, Prism, Shadow) = (preset[0], preset[1], preset[2], preset[3], preset[4], preset[5], preset[6]);
     }
+}
+
+/// <summary>Reads the clocks there no longer are as the closest one, so that they do not spoil the whole file.</summary>
+public sealed class ClockStyleConverter : System.Text.Json.Serialization.JsonConverter<ClockStyle>
+{
+    public override ClockStyle Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (reader.TokenType != System.Text.Json.JsonTokenType.String) throw new System.Text.Json.JsonException();
+        return reader.GetString() switch
+        {
+            "Roman" => ClockStyle.Face, "Numerals" => ClockStyle.Classic, "Ring" => ClockStyle.Minimal, "Orbit" => ClockStyle.Twelve,
+            "Bauhaus" => ClockStyle.Thick, "Outline" => ClockStyle.Bold, "Duo" => ClockStyle.Split,
+            var name => Enum.TryParse<ClockStyle>(name, true, out var style) && Enum.IsDefined(style) ? style : ClockStyle.Light,
+        };
+    }
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, ClockStyle value, System.Text.Json.JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());
 }
 
 public sealed class ClockConfig

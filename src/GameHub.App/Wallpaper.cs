@@ -13,14 +13,16 @@ public sealed class WallShot
     private readonly int _width, _height;
     private readonly byte[] _small; // 64 x 36 BGR, the whole screen
 
-    internal WallShot(byte[] crop, int width, int height, byte[] small, bool live)
+    internal WallShot(byte[] crop, int width, int height, byte[] small, bool live, Int32Rect screen)
     {
-        (_crop, _width, _height, _small, Live) = (crop, width, height, small, live);
+        (_crop, _width, _height, _small, Live, Screen) = (crop, width, height, small, live, screen);
         Read();
     }
 
     /// <summary>False when the picture came from a plain file or colour because no animated wallpaper was running.</summary>
     public bool Live { get; }
+    /// <summary>The monitor it is of, in pixels of the desktop.</summary>
+    public Int32Rect Screen { get; }
     /// <summary>Centre of the brightest part, as a fraction of the screen.</summary>
     public Point Light { get; private set; }
     public Color LightColor { get; private set; }
@@ -161,25 +163,27 @@ public sealed class WallSheet
     private readonly int _width, _height;
     private readonly double _scale;
 
-    private WallSheet(BitmapSource image, int screen)
+    /// <summary>The monitor it is of.</summary>
+    public Int32Rect Screen { get; }
+
+    private WallSheet(BitmapSource image, Int32Rect screen)
     {
-        (_width, _height, _scale) = (image.PixelWidth, image.PixelHeight, (double)image.PixelWidth / screen);
+        (_width, _height, _scale, Screen) = (image.PixelWidth, image.PixelHeight, (double)image.PixelWidth / screen.Width, screen);
         _pixels = new byte[_width * _height * 4];
         image.CopyPixels(_pixels, _width * 4, 0);
     }
 
     /// <param name="engine">Window of the animated wallpaper; 0 takes a softened still instead.</param>
-    public static Task<WallSheet?> TakeAsync(nint engine, double blur) => Task.Run(() =>
+    public static Task<WallSheet?> TakeAsync(nint engine, Int32Rect screen, double blur) => Task.Run(() =>
     {
-        var screen = Wallpaper.Screen();
-        var image = engine != 0 ? Wallpaper.Follow(engine, [screen])?[0] : Wallpaper.Take(screen).Blurred(Math.Max(2, blur), 2);
-        return image is null ? null : new WallSheet(image, screen.Width);
+        var image = engine != 0 ? Wallpaper.Follow(engine, screen, [screen])?[0] : Wallpaper.Take(screen).Blurred(Math.Max(2, blur), 2);
+        return image is null ? null : new WallSheet(image, screen);
     });
 
     /// <summary>What lies behind an area of the screen, in its pixels. Past the ends of the screen, the last pixel goes on.</summary>
     public BitmapSource Behind(Int32Rect area)
     {
-        int w = Math.Max(1, (int)(area.Width * _scale)), h = Math.Max(1, (int)(area.Height * _scale)), left = (int)Math.Round(area.X * _scale), top = (int)Math.Round(area.Y * _scale);
+        int w = Math.Max(1, (int)(area.Width * _scale)), h = Math.Max(1, (int)(area.Height * _scale)), left = (int)Math.Round((area.X - Screen.X) * _scale), top = (int)Math.Round((area.Y - Screen.Y) * _scale);
         var part = new byte[w * h * 4];
         int from = Math.Clamp(-left, 0, w), to = Math.Clamp(_width - left, from, w);
         for (var y = 0; y < h; y++)
@@ -198,23 +202,26 @@ public sealed class WallSheet
 /// <summary>Takes stills of the wallpaper, whether Wallpaper Engine draws it or Windows does. Never of the windows above it.</summary>
 public static class Wallpaper
 {
-    /// <summary>Area in physical pixels of the main screen; it may reach outside of it. Safe on any thread.</summary>
+    /// <summary>Area in pixels of the desktop; it may reach outside of the monitor that holds its middle, which is the one looked at. Safe on any thread.</summary>
     public static WallShot Take(Int32Rect area)
     {
-        int width = Math.Max(1, GetSystemMetrics(0)), height = Math.Max(1, GetSystemMetrics(1));
-        var live = FindEngine(width, height);
-        var pixels = live != 0 ? Print(live, width, height) : null;
+        var screen = Displays.Of(area).Bounds;
+        int width = screen.Width, height = screen.Height;
+        var live = FindEngine(screen, out var place);
+        var pixels = live != 0 ? Print(live, place.Width, place.Height) : null;
         var fromEngine = pixels is not null;
-        pixels ??= FromFile(width, height) ?? Plain(width, height);
+        // One window of the engine may draw on several monitors.
+        var (stride, start) = fromEngine ? (place.Width, (screen.Y - place.Y) * place.Width + screen.X - place.X) : (width, 0);
+        pixels ??= FromFile(screen) ?? Plain(width, height);
 
         int w = Math.Max(1, area.Width), h = Math.Max(1, area.Height);
         var crop = new byte[w * h * 4];
         for (var y = 0; y < h; y++)
         {
-            var row = Mirror(area.Y + y, height) * width;
+            var row = start + Mirror(area.Y - screen.Y + y, height) * stride;
             for (var x = 0; x < w; x++)
             {
-                var from = (row + Mirror(area.X + x, width)) * 4;
+                var from = (row + Mirror(area.X - screen.X + x, width)) * 4;
                 var to = (y * w + x) * 4;
                 crop[to] = pixels[from]; crop[to + 1] = pixels[from + 1]; crop[to + 2] = pixels[from + 2];
             }
@@ -227,11 +234,11 @@ public static class Wallpaper
                 {
                     int sum = 0, count = 0;
                     for (var j = y * height / 36; j < (y + 1) * height / 36; j += 4)
-                        for (var i = x * width / 64; i < (x + 1) * width / 64; i += 4, count++) sum += pixels[(j * width + i) * 4 + k];
+                        for (var i = x * width / 64; i < (x + 1) * width / 64; i += 4, count++) sum += pixels[(start + j * stride + i) * 4 + k];
                     small[(y * 64 + x) * 3 + k] = (byte)(sum / Math.Max(1, count));
                 }
         if (fromEngine) System.Buffers.ArrayPool<byte>.Shared.Return(pixels);
-        return new WallShot(crop, w, h, small, fromEngine);
+        return new WallShot(crop, w, h, small, fromEngine, screen);
     }
 
     private static int Mirror(int v, int size)
@@ -248,21 +255,26 @@ public static class Wallpaper
         return GetClassName(window, name, name.Capacity) > 3 && name.ToString().StartsWith("WPE", StringComparison.Ordinal);
     }
 
-    /// <summary>Changes when another wallpaper takes the place of the current one.</summary>
-    public static nint Source() => FindEngine(GetSystemMetrics(0), GetSystemMetrics(1));
+    /// <summary>The window of the engine on the main monitor. It changes when another wallpaper takes the place of the current one.</summary>
+    public static nint Source() => Source(Displays.Primary.Bounds);
+    public static nint Source(Int32Rect screen) => FindEngine(screen, out _);
+    /// <summary>On whichever monitor it draws, the main one first.</summary>
+    public static nint AnySource() => Displays.All.Select(d => Source(d.Bounds)).FirstOrDefault(w => w != 0);
 
-    private static nint FindEngine(int width, int height)
+    private static nint FindEngine(Int32Rect screen, out Int32Rect place)
     {
         nint found = 0;
+        var at = new Box();
         var name = new System.Text.StringBuilder(64);
         EnumWindows((top, _) =>
         {
             // Scenes, videos and web pages are drawn by windows of different classes; all of them start alike.
             for (nint child = 0; (child = Native.FindWindowEx(top, child, null, null)) != 0;)
                 if (GetClassName(child, name.Clear(), name.Capacity) > 3 && name.ToString().StartsWith("WPE", StringComparison.Ordinal) && IsWindowVisible(child)
-                    && GetWindowRect(child, out var r) && r.Left <= 0 && r.Top <= 0 && r.Right >= width && r.Bottom >= height) found = child;
+                    && GetWindowRect(child, out var r) && r.Left <= screen.X && r.Top <= screen.Y && r.Right >= screen.X + screen.Width && r.Bottom >= screen.Y + screen.Height) (found, at) = (child, r);
             return found == 0;
         }, 0);
+        place = new Int32Rect(at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top);
         return found;
     }
 
@@ -302,24 +314,26 @@ public static class Wallpaper
     /// The live picture behind several windows at once, at half size: enough for what the bent edge shows, which is
     /// never sharp. One picture serves for all of them. Null without an animated wallpaper.
     /// </summary>
-    public static BitmapSource[]? Follow(nint engine, IReadOnlyList<Int32Rect> areas)
+    /// <param name="screen">The monitor where those windows are.</param>
+    public static BitmapSource[]? Follow(nint engine, Int32Rect screen, IReadOnlyList<Int32Rect> areas)
     {
-        lock (Gate) return Look(engine, areas);
+        lock (Gate) return Look(engine, screen, areas);
     }
-
-    public static Int32Rect Screen() => new(0, 0, Math.Max(1, GetSystemMetrics(0)), Math.Max(1, GetSystemMetrics(1)));
 
     private static readonly object Gate = new();
 
-    private static BitmapSource[]? Look(nint engine, IReadOnlyList<Int32Rect> areas)
+    private static BitmapSource[]? Look(nint engine, Int32Rect screen, IReadOnlyList<Int32Rect> areas)
     {
-        int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
+        if (!GetWindowRect(engine, out var at)) return null;
+        int width = at.Right - at.Left, height = at.Bottom - at.Top;
+        // It has just moved to another monitor.
+        if (at.Left > screen.X || at.Top > screen.Y || at.Right < screen.X + screen.Width || at.Bottom < screen.Y + screen.Height) return null;
         if (_liveSize != (width, height))
         {
             if (_liveDc != 0) { DeleteDC(_liveDc); DeleteObject(_liveBitmap); }
-            var screen = GetDC(0);
-            _liveDc = CreateCompatibleDC(screen);
-            ReleaseDC(0, screen);
+            var dc = GetDC(0);
+            _liveDc = CreateCompatibleDC(dc);
+            ReleaseDC(0, dc);
             var info = new BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, Bits = 32 };
             _liveBitmap = CreateDIBSection(_liveDc, ref info, 0, out _liveBits, 0, 0);
             SelectObject(_liveDc, _liveBitmap);
@@ -334,7 +348,7 @@ public static class Wallpaper
             var area = areas[n];
             int w = Math.Max(1, area.Width / 2), h = Math.Max(1, area.Height / 2);
             var from = new int[w * 2];
-            for (var x = 0; x < from.Length; x++) from[x] = Mirror(area.X + x, width) * 4;
+            for (var x = 0; x < from.Length; x++) from[x] = (Mirror(area.X - screen.X + x, screen.Width) + screen.X - at.Left) * 4;
             var sums = new int[w * 3];
             var small = new byte[w * h * 4];
             for (var y = 0; y < h; y++)
@@ -342,7 +356,7 @@ public static class Wallpaper
                 Array.Clear(sums);
                 for (var half = 0; half < 2; half++)
                 {
-                    Marshal.Copy(_liveBits + (nint)Mirror(area.Y + 2 * y + half, height) * width * 4, line, 0, line.Length);
+                    Marshal.Copy(_liveBits + (nint)(Mirror(area.Y - screen.Y + 2 * y + half, screen.Height) + screen.Y - at.Top) * width * 4, line, 0, line.Length);
                     for (int x = 0, s = 0; x < from.Length; x += 2, s += 3)
                     {
                         int a = from[x], b = from[x + 1];
@@ -360,25 +374,75 @@ public static class Wallpaper
         return result;
     }
 
-    private static byte[]? FromFile(int width, int height)
+    /// <summary>The picture Windows has on a monitor, when each can have its own, and whether one is spread over all of them.</summary>
+    internal static (string? File, bool Spread) FileOf(Int32Rect screen)
     {
-        var path = new System.Text.StringBuilder(1024);
-        if (!SystemParametersInfo(0x73, path.Capacity, path, 0) || path.Length == 0) return null;
+        IDesktopWallpaper? desktop = null;
         try
         {
-            using var file = System.IO.File.OpenRead(path.ToString());
+            desktop = (IDesktopWallpaper)new DesktopWallpaper();
+            var spread = desktop.GetPosition() == 5;
+            for (uint i = 0, count = desktop.GetMonitorDevicePathCount(); i < count; i++)
+            {
+                var id = desktop.GetMonitorDevicePathAt(i);
+                // Those no longer connected have no place.
+                if (desktop.GetMonitorRECT(id, out var r) == 0 && r.Left == screen.X && r.Top == screen.Y) return (desktop.GetWallpaper(id), spread);
+            }
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException or ArgumentException) { }
+        finally { if (desktop is not null) Marshal.ReleaseComObject(desktop); }
+        return default;
+    }
+
+    private static byte[]? FromFile(Int32Rect screen)
+    {
+        var (own, spread) = Displays.All.Count > 1 ? FileOf(screen) : default;
+        var path = new System.Text.StringBuilder(1024);
+        if (string.IsNullOrEmpty(own) && (!SystemParametersInfo(0x73, path.Capacity, path, 0) || path.Length == 0)) return null;
+        // Spread over all of them, each shows its part.
+        var whole = screen;
+        if (spread) foreach (var other in Displays.All) whole = Union(whole, other.Bounds);
+        int width = whole.Width, height = whole.Height;
+        try
+        {
+            using var file = System.IO.File.OpenRead(string.IsNullOrEmpty(own) ? path.ToString() : own);
             var image = BitmapFrame.Create(file, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
             var scale = Math.Max((double)width / image.PixelWidth, (double)height / image.PixelHeight);
             var scaled = new FormatConvertedBitmap(new TransformedBitmap(image, new ScaleTransform(scale, scale)), PixelFormats.Bgr32, null, 0);
             int w = Math.Min(width, scaled.PixelWidth), h = Math.Min(height, scaled.PixelHeight);
             var pixels = new byte[width * height * 4];
             scaled.CopyPixels(new Int32Rect((scaled.PixelWidth - w) / 2, (scaled.PixelHeight - h) / 2, w, h), pixels, width * 4, 0);
-            return pixels;
+            if (!spread) return pixels;
+            var part = new byte[screen.Width * screen.Height * 4];
+            for (var y = 0; y < screen.Height; y++) Buffer.BlockCopy(pixels, ((screen.Y - whole.Y + y) * width + screen.X - whole.X) * 4, part, y * screen.Width * 4, screen.Width * 4);
+            return part;
         }
         catch (Exception e) when (e is System.IO.IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or System.IO.FileFormatException or OverflowException)
         {
             return null;
         }
+    }
+
+    private static Int32Rect Union(Int32Rect a, Int32Rect b)
+    {
+        int x = Math.Min(a.X, b.X), y = Math.Min(a.Y, b.Y);
+        return new Int32Rect(x, y, Math.Max(a.X + a.Width, b.X + b.Width) - x, Math.Max(a.Y + a.Height, b.Y + b.Height) - y);
+    }
+
+    [ComImport, Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD")] private class DesktopWallpaper;
+
+    [ComImport, Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDesktopWallpaper
+    {
+        void SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitor, [MarshalAs(UnmanagedType.LPWStr)] string file);
+        [return: MarshalAs(UnmanagedType.LPWStr)] string GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitor);
+        [return: MarshalAs(UnmanagedType.LPWStr)] string GetMonitorDevicePathAt(uint index);
+        uint GetMonitorDevicePathCount();
+        [PreserveSig] int GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string monitor, out Box box);
+        void SetBackgroundColor(uint color);
+        uint GetBackgroundColor();
+        void SetPosition(int position);
+        int GetPosition();
     }
 
     private static byte[] Plain(int width, int height)
@@ -395,7 +459,6 @@ public static class Wallpaper
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, nint data);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Box box);
     [DllImport("user32.dll")] private static extern bool PrintWindow(nint window, nint dc, uint flags);
-    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, System.Text.StringBuilder name, int size);
     [DllImport("user32.dll")] private static extern int GetSysColor(int index);

@@ -32,7 +32,7 @@ public sealed class CoverPicker : GlassDialog
         DockPanel.SetDock(find, Dock.Right);
         var top = new DockPanel { Children = { find, _title } };
         _status.Margin = new Thickness(2, 10, 0, 10);
-        var file = Quiet(L.T("Usar una imagen mía…"), () => { if (Menus.PickImage() is { } path) { _hub.Edit(_game.Id, o => o.Cover = path); Close(); } });
+        var file = Quiet(L.T("Usar una imagen mía…"), () => { if (Menus.PickImage() is { } path) { _hub.Edit(_game.Id, o => o.Cover = _hub.Keep(path)); Close(); } });
         var none = Quiet(L.T("Quitar la carátula"), () => { _hub.Edit(_game.Id, o => o.Cover = null); Close(); });
         none.IsEnabled = _hub.Data.Overrides.GetValueOrDefault(game.Id)?.Cover is not null;
         var bottom = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Children = { file, none } };

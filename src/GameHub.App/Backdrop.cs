@@ -28,7 +28,7 @@ public static class Backdrop
     private static bool _broken;
 
     /// <param name="area">What the picture is of, in pixels; it can go past the ends of the screen.</param>
-    /// <param name="pane">The part of it that is needed: the glass and a little more. The rest stays black.</param>
+    /// <param name="pane">The part of it that is needed: the glass and a little more. Around it, its last pixels go on.</param>
     /// <param name="without">Windows to leave out: the bars and whatever is over them.</param>
     /// <param name="last">The mark of the picture before, to know whether anything moved.</param>
     /// <param name="blur">In pixels.</param>
@@ -50,9 +50,10 @@ public static class Backdrop
 
     private static Scene? Look(Int32Rect area, Int32Rect pane, nint[] without, ulong last, double blur)
     {
-        var screen = Wallpaper.Screen();
-        int left = Math.Clamp(pane.X, 0, screen.Width - 2), top = Math.Clamp(pane.Y, 0, screen.Height - 2);
-        int right = Math.Clamp(pane.X + pane.Width, left + 2, screen.Width), bottom = Math.Clamp(pane.Y + pane.Height, top + 2, screen.Height);
+        var screen = Displays.Of(pane).Bounds;
+        int endX = screen.X + screen.Width, endY = screen.Y + screen.Height;
+        int left = Math.Clamp(pane.X, screen.X, endX - 2), top = Math.Clamp(pane.Y, screen.Y, endY - 2);
+        int right = Math.Clamp(pane.X + pane.Width, left + 2, endX), bottom = Math.Clamp(pane.Y + pane.Height, top + 2, endY);
         if (!Open(right - left, bottom - top)) { _broken = true; return null; }
         _got = default;
         MagSetWindowFilterList(_lens, 0, without.Length, without);
@@ -84,11 +85,35 @@ public static class Backdrop
         _bright[mark] = bright;
         WallShot.Soften(small, w, h, blur / 2);
         int wide = Math.Max(1, area.Width / 2), high = Math.Max(1, area.Height / 2), dx = (pane.X - area.X) / 2, dy = (pane.Y - area.Y) / 2;
-        var image = new WriteableBitmap(wide, high, 96, 96, PixelFormats.Bgr32, null);
-        int skipX = Math.Max(0, -dx), skipY = Math.Max(0, -dy), partW = Math.Min(w - skipX, wide - Math.Max(0, dx)), partH = Math.Min(h - skipY, high - Math.Max(0, dy));
-        if (partW > 0 && partH > 0) image.WritePixels(new Int32Rect(skipX, skipY, partW, partH), small, w * 4, Math.Max(0, dx), Math.Max(0, dy));
+        return new Scene(mark, bright, Spread(small, w, h, wide, high, dx, dy));
+    }
+
+    /// <summary>What a picture of one area shows of another. Both are in pixels of the screen, and the pictures have half of them.</summary>
+    public static BitmapSource Recrop(BitmapSource image, Int32Rect from, Int32Rect to)
+    {
+        int w = image.PixelWidth, h = image.PixelHeight;
+        var pixels = new byte[w * h * 4];
+        image.CopyPixels(pixels, w * 4, 0);
+        return Spread(pixels, w, h, Math.Max(1, to.Width / 2), Math.Max(1, to.Height / 2), (from.X - to.X) / 2, (from.Y - to.Y) / 2);
+    }
+
+    /// <summary>Puts the pixels at that place of a larger picture. Beyond them the last ones go on, since black would darken the glass.</summary>
+    private static BitmapSource Spread(byte[] pixels, int w, int h, int wide, int high, int dx, int dy)
+    {
+        var from = MemoryMarshal.Cast<byte, int>(pixels.AsSpan());
+        var whole = new int[wide * high];
+        int start = Math.Clamp(dx, 0, wide), end = Math.Clamp(dx + w, start, wide);
+        for (var y = 0; y < high; y++)
+        {
+            var source = from.Slice(Math.Clamp(y - dy, 0, h - 1) * w, w);
+            var line = whole.AsSpan(y * wide, wide);
+            line[..start].Fill(source[0]);
+            if (end > start) source.Slice(start - dx, end - start).CopyTo(line[start..end]);
+            line[end..].Fill(source[w - 1]);
+        }
+        var image = BitmapSource.Create(wide, high, 96, 96, PixelFormats.Bgr32, null, whole, wide * 4);
         image.Freeze();
-        return new Scene(mark, bright, image);
+        return image;
     }
 
     private static readonly Dictionary<ulong, double> _bright = [];

@@ -79,10 +79,10 @@ public static class Layout
             var from = s.Docks.FirstOrDefault(d => d.Id == section.DockId)
                 ?? s.Docks.FirstOrDefault(d => d.Id == Main)
                 ?? new DockConfig { Id = Main };
-            var (edge, align) = Spots.FirstOrDefault(p => !s.Docks.Any(d => d.X is null && d.Edge == p.Edge && d.Align == p.Align), Spots[0]);
+            var (edge, align) = Spots.FirstOrDefault(p => !s.Docks.Any(d => d.X is null && d.Screen == from.Screen && d.Edge == p.Edge && d.Align == p.Align), Spots[0]);
             dock = new DockConfig
             {
-                Id = sectionId, Edge = edge, Align = align,
+                Id = sectionId, Screen = from.Screen, Edge = edge, Align = align,
                 Size = from.Size, Gap = from.Gap, Shape = from.Shape, Widgets = [],
             };
             s.Docks.Add(dock);
@@ -152,6 +152,7 @@ public static class Layout
             if (SectionScanner.Normalize(entry) is not { } path) continue;
             if (data.Items.TryGetValue(SectionScanner.IdOf(path), out var o)) o.Hidden = false;
             section.Removed.RemoveAll(p => Same(p, path));
+            section.Dropped.RemoveAll(p => Same(p, path));
             if (section.Items.Any(p => Same(p, path))) continue;
             section.Items.Add(path);
             added++;
@@ -165,7 +166,28 @@ public static class Layout
         section.Items.RemoveAll(p => Same(p, item.Path));
         section.Order.RemoveAll(id => SameId(id, item.Id));
         // A folder would list it again, so the section has to remember it.
-        if ((!item.AddedByHand || ComesFromFolder(section, item.Path)) && !section.Removed.Any(p => Same(p, item.Path))) section.Removed.Add(item.Path);
+        if (!item.AddedByHand || ComesFromFolder(section, item.Path))
+        {
+            if (!section.Removed.Any(p => Same(p, item.Path))) section.Removed.Add(item.Path);
+            return;
+        }
+        section.Dropped.RemoveAll(p => Same(p, item.Path));
+        section.Dropped.Add(item.Path);
+        if (section.Dropped.Count > MostDropped) section.Dropped.RemoveAt(0);
+    }
+
+    private const int MostDropped = 30;
+
+    /// <summary>What was taken out of a section and can come back to it, the last first.</summary>
+    public static List<string> Gone(HubSection section) => section.Dropped.Concat(section.Removed).Reverse().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Puts back one thing that was taken out of a section.</summary>
+    public static void Recover(HubSettings s, HubData data, string sectionId, string path)
+    {
+        if (Find(s, sectionId) is not { } section) return;
+        // Its folder lists it again by itself.
+        if (section.Removed.RemoveAll(p => Same(p, path)) == 0) AddPaths(s, data, sectionId, [path]);
+        section.Dropped.RemoveAll(p => Same(p, path));
     }
 
     /// <summary>Takes an item out of its section and puts it in another one. The file stays where it is.</summary>
@@ -173,6 +195,8 @@ public static class Layout
     {
         if (sectionId == item.SectionId || Find(s, sectionId) is not { Kind: SectionKind.Items } to) return false;
         RemoveItem(s, item);
+        // It is not gone, only elsewhere.
+        Find(s, item.SectionId)?.Dropped.RemoveAll(p => Same(p, item.Path));
         // Its own folder may be the one that lists it there.
         var back = to.Removed.RemoveAll(p => Same(p, item.Path)) > 0;
         if (!back || !ComesFromFolder(to, item.Path)) AddPaths(s, data, sectionId, [item.Path]);

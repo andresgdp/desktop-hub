@@ -8,6 +8,9 @@ namespace GameHub.App;
 
 public partial class App : Application
 {
+    /// <summary>That of the project file, without the zeros at the end.</summary>
+    public static string Version { get; } = typeof(App).Assembly.GetName().Version is { } v ? v.Build > 0 ? v.ToString(3) : v.ToString(2) : "";
+
     // With a data folder of its own, it runs beside the usual one.
     // Still the name from before it was called Desklean, so that a copy of then and one of now never write the same data at once.
     private static readonly string InstanceName = "DesktopGameHub.Instance" + (HubStore.OwnFolder is { } own ? "." + own.ToLowerInvariant().Replace('\\', '/') : "");
@@ -56,11 +59,11 @@ public partial class App : Application
         _hub?.Notify(L.T("Algo falló. El detalle está en errors.log, en la carpeta de datos."));
     }
 
-    private void OpenStage(string? gameId = null)
+    private void OpenStage(string? gameId, bool settings)
     {
         if (_stage is not null)
         {
-            if (gameId is null) _stage.Dismiss(); else _stage.Select(gameId);
+            if (settings) _stage.ShowSettings(); else if (gameId is null) _stage.Leave(); else _stage.Select(gameId);
             return;
         }
         _stage = new StageWindow(_hub, gameId);
@@ -74,6 +77,7 @@ public partial class App : Application
         // The bars go under the library before it shows, so it never appears behind their glass.
         _desk?.Under(new System.Windows.Interop.WindowInteropHelper(_stage).EnsureHandle());
         _stage.Present();
+        if (settings) _stage.ShowSettings();
     }
 
     private void CloseStage() => _stage?.Dismiss();

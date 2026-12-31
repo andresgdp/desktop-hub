@@ -15,7 +15,7 @@ using GameHub.Core;
 namespace GameHub.App;
 
 /// <summary>One thing in the tray.</summary>
-public sealed record Tile(string Title, string Detail, HubGame? Game = null, HubItem? Item = null, string? Glyph = null);
+public sealed record Tile(string Title, string Detail, HubGame? Game = null, HubItem? Item = null, string? Glyph = null, Action? Act = null);
 
 /// <summary>
 /// A bar of glass on the wallpaper. At rest it only shows its widgets; under the pointer it divides into a
@@ -155,7 +155,6 @@ public sealed partial class DockWindow : Window
         _hub.GamesChanged += Reload;
         _hub.ItemsChanged += Reload;
         _hub.RunningChanged += Describe;
-        _hub.Notified += Say;
         _desk.Pulse.Changed += OnPulse;
     }
 
@@ -279,7 +278,7 @@ public sealed partial class DockWindow : Window
     {
         get
         {
-            var (config, area) = (Config, SystemParameters.WorkArea);
+            var (config, area) = (Config, Area);
             var free = config.Edge switch
             {
                 DockEdge.Left => config.X * area.Width, DockEdge.Right => (1 - config.X) * area.Width,
@@ -292,7 +291,7 @@ public sealed partial class DockWindow : Window
     /// <summary>The largest tray that leaves room for the selector.</summary>
     private Size Most()
     {
-        var area = SystemParameters.WorkArea;
+        var area = Area;
         double s = S, gaps = 2 * Config.Gap, base_ = Config.Gap + Away;
         return Upright ? new Size(area.Width - base_ - 310 * s, area.Height - gaps - 80 * s) : new Size(area.Width - gaps - 100 * s, area.Height - base_ - 150 * s);
     }
@@ -360,7 +359,9 @@ public sealed partial class DockWindow : Window
     }
 
     /// <summary>What surrounds the things in the tray.</summary>
-    private Size Around => Upright ? new Size(48 * S, 48 * S) : new Size(56 * S, (_bare ? 44 : 72) * S);
+    private Size Around => Upright ? new Size(48 * S, 48 * S) : new Size(56 * S, (_bare ? 44 : 22 + Below) * S);
+    /// <summary>Room for the line of text under the things, and for the scroll bar under it when there is more to see.</summary>
+    private double Below => TotalLines > Shown ? 60 : 50;
 
     /// <summary>The edges and corners of the tray, to drag them.</summary>
     private void MakeGrips()
@@ -490,8 +491,8 @@ public sealed partial class DockWindow : Window
     /// <summary>The part of the screen under the main pane.</summary>
     private Rect Covered()
     {
-        double w = SystemParameters.PrimaryScreenWidth, h = SystemParameters.PrimaryScreenHeight;
-        return new Rect((Left + _a.X - _a.W) / w, (Top + _a.Y - _a.H) / h, 2 * _a.W / w, 2 * _a.H / h);
+        var screen = Home.Whole(Dpi);
+        return new Rect((Left + _a.X - _a.W - screen.X) / screen.Width, (Top + _a.Y - _a.H - screen.Y) / screen.Height, 2 * _a.W / screen.Width, 2 * _a.H / screen.Height);
     }
 
     /// <summary>There are windows of other programs behind, so the glass is about them and not about the wallpaper. In the hand, it keeps the wallpaper.</summary>
@@ -501,19 +502,21 @@ public sealed partial class DockWindow : Window
     private bool Plain => Clear && !_open;
     // What was behind the last time it was looked at, and since when the ink suits it.
     private Scene? _scene;
+    private (BitmapSource Image, Int32Rect Area)? _seen;
     private long _inkedAt, _shapedAt;
     private Rect _formerGlass;
 
     /// <summary>What has to be looked at to draw the glass over other windows. Null when there is no need.</summary>
     public (Int32Rect Area, Int32Rect Pane, nint[] Above, ulong Last, double Blur)? Watches()
     {
-        if (!OverWindows || _sizing || !IsVisible || Native.Hidden(_handle, Pixels(_a.Bounds))) return null;
+        if (!OverWindows || !IsVisible || Native.Hidden(_handle, Pixels(_a.Bounds))) return null;
         var area = Around_();
         // On its way to another shape, the glass still takes up the one before; and it always goes a little past its goal.
         var glass = _a.Bounds;
         if (_b.W > 1) glass.Union(_b.Bounds);
         if (Environment.TickCount64 - _shapedAt < 800) glass.Union(_formerGlass);
-        glass.Inflate(24, 24);
+        // While an edge is dragged, the glass gets ahead of the next look.
+        glass.Inflate(_sizing ? 90 : 24, _sizing ? 90 : 24);
         // Open, it blurs a little what is behind, whatever it is, so that its things can be told apart from it.
         return (area, Pixels(glass), Native.Above(_handle, area).ToArray(), _scene?.Mark ?? 0, Math.Max(_open ? 14 : 2, Look.Blur));
     }
@@ -523,6 +526,7 @@ public sealed partial class DockWindow : Window
         if (_handle == 0 || !OverWindows || area != Around_()) return;
         var first = _scene is null;
         _scene = scene;
+        if (scene.Image is not null) _seen = (scene.Image, area);
         if (scene.Image is not null && _hub.Settings.GlassOverWindows) _glass.Follow(scene.Image);
         ShowBehind();
         // A film behind must not keep turning the ink.
@@ -558,7 +562,7 @@ public sealed partial class DockWindow : Window
             over = Native.CoversWindows(_handle, Pixels(area));
         }
         if (over == _over) return;
-        (_over, _scene) = (over, null);
+        (_over, _scene, _seen) = (over, null, null);
         ShowBehind();
         if (over) _desk.WatchWindows();
         else
@@ -586,7 +590,7 @@ public sealed partial class DockWindow : Window
     /// <summary>The largest tray that the settings ask for and the screen allows.</summary>
     private Size Room()
     {
-        var area = SystemParameters.WorkArea;
+        var area = Area;
         double s = S, t = T, along = Math.Clamp(_hub.Settings.Columns, 4, 16) * Step * t - 14 * t, across = Math.Clamp(_hub.Settings.Rows, 1, 5) * 113 * t - 14 * t;
         return Upright
             ? new Size(Math.Min(Math.Min(area.Width * 0.5, Most().Width), Math.Clamp(_hub.Settings.Rows, 1, 5) * Step * t - 14 * t), Math.Min(area.Height - 2 * Config.Gap - 60 * s, along))
@@ -611,7 +615,7 @@ public sealed partial class DockWindow : Window
         shown.Inflate(Pad, Pad);
         shown.Intersect(new Rect(0, 0, double.IsNaN(Width) ? 0 : Width, double.IsNaN(Height) ? 0 : Height));
         var config = Config;
-        var area = SystemParameters.WorkArea;
+        var area = Area;
         var room = Room();
         var sizes = Sections.Where(BarPage.Suits).Select(x => PageRoom(x.Kind)).Concat(Sections.Select(Own).OfType<Size>());
         foreach (var page in _sizing ? sizes.Append(Most()) : sizes) room = new Size(Math.Max(room.Width, page.Width), Math.Max(room.Height, page.Height));
@@ -619,7 +623,7 @@ public sealed partial class DockWindow : Window
 
         // The window always has the size of the fullest tray, so opening it never resizes anything.
         var selector = SelectorSize();
-        double sideX = 56 * s, topY = 22 * s, captionH = 50 * s;
+        double sideX = 56 * s, topY = 22 * s, captionH = Below * s;
         double fullW, fullH;
         if (upright)
         {
@@ -629,7 +633,7 @@ public sealed partial class DockWindow : Window
         else
         {
             fullW = Math.Max(room.Width + sideX + 40 * s, selector.Width);
-            fullH = room.Height + 70 * s + topY + captionH + Join + 56 * s;
+            fullH = room.Height + 70 * s + topY + 60 * s + Join + 56 * s;
         }
         double width = Math.Ceiling(fullW + 2 * Pad), height = Math.Ceiling(fullH + 2 * Pad);
         var away = Away;
@@ -673,7 +677,8 @@ public sealed partial class DockWindow : Window
             // It follows the pointer while it is dragged, and then closes on what it holds, without a gap at the end.
             if (_sizing && Own(Current) is { } own) (contentW, contentH) = (own.Width, own.Height);
             a = _pinned || Own(Current) is not null
-                ? At(new Size(contentW + Around.Width, contentH + Around.Height))
+                // One thing found still needs room below for its name and the tab where it is.
+                ? At(new Size(Math.Max(contentW + Around.Width, Finding && !upright ? 470 * s : 0), contentH + Around.Height))
                 : upright
                 ? At(new Size(columnsW + 48 * s, linesH + 48 * s))
                 : At(new Size(Math.Max(columnsW + sideX, (_tiles.Count < 2 ? 470 : 330) * s), linesH + topY + captionH));
@@ -696,7 +701,7 @@ public sealed partial class DockWindow : Window
             Canvas.SetLeft(_sheet, spare);
             Canvas.SetTop(_sheet, spare);
             if (upright) Place(_caption, new Rect(b.Left + 22 * s, b.Bottom - 74 * s, Math.Max(0, b.Width - 40 * s), 56 * s));
-            else Place(_caption, new Rect(a.Left + 24 * s, above ? a.Top + 14 * s : a.Bottom - 37 * s, Math.Max(0, a.Width - 48 * s), 26 * s));
+            else Place(_caption, new Rect(a.Left + 24 * s, above ? a.Top + 14 * s : a.Bottom - (Below - 15) * s, Math.Max(0, a.Width - 48 * s), 26 * s));
             Place(_selector, b);
             PlaceThumb(a);
         }
@@ -728,6 +733,13 @@ public sealed partial class DockWindow : Window
         {
             MoveTo(left, top, width, height, shown);
             if (_wall is not null) _glass.Follow(_wall.Behind(Around_()));
+            else if (OverWindows && _seen is { } seen && _hub.Settings.GlassOverWindows)
+            {
+                // The picture is of the window as it was: stretched over the new one, it would show something else until the next look.
+                _seen = (Backdrop.Recrop(seen.Image, seen.Area, Around_()), Around_());
+                _glass.Follow(_seen.Value.Image);
+                _desk.WatchWindows();
+            }
         }
         SetTone();
         if (moved) _ = DressAsync();
@@ -766,11 +778,12 @@ public sealed partial class DockWindow : Window
         _thumb.Visibility = more ? Visibility.Visible : Visibility.Hidden;
         Soften(more);
         if (!more) return;
+        // Sideways, along the end of the glass: the covers swell under the pointer and the title goes between both.
         double x = Canvas.GetLeft(_tray) + Spare, y = Canvas.GetTop(_tray) + Spare, w = _tray.Width - 2 * Spare, h = _tray.Height - 2 * Spare;
         double length = 52 * S, thick = Math.Max(3, 3.5 * S), size = Math.Max(3 * thick, length * Shown / total);
         var line = Flows ? _flow.At / LineStep : _first;
         var at = (length - size) * Math.Clamp(line / Math.Max(1, total - Shown), 0, 1);
-        Place(_thumb, _sideways ? new Rect(x + (w - length) / 2, y + h + 11 * S, length, thick) : new Rect(tray.Right - 13 * S, y + (h - length) / 2, thick, length));
+        Place(_thumb, _sideways ? new Rect(x + (w - length) / 2, tray.Bottom - 12 * S, length, thick) : new Rect(tray.Right - 13 * S, y + (h - length) / 2, thick, length));
         Place(_track, new Rect(0, 0, _thumb.Width, _thumb.Height));
         Place(_spot, _sideways ? new Rect(at, 0, size, thick) : new Rect(0, at, thick, size));
         _track.CornerRadius = _spot.CornerRadius = new CornerRadius(thick / 2);
@@ -834,10 +847,10 @@ public sealed partial class DockWindow : Window
         if (stamp != _dress || _handle == 0) return;
         if (_retake || _shot is null)
         {
-            var shot = await Desk.ShootAsync(new Rect(Left, Top, Width, Height));
+            var shot = await Desk.ShootAsync(new Rect(Left, Top, Width, Height), Dpi);
             if (stamp != _dress) return;
             // The engine did not give its picture this time: the one it gave before is closer to the truth.
-            if (!shot.Live && _shot?.Live == true && !_former && !_moved && Wallpaper.Source() != 0) shot = _shot;
+            if (!shot.Live && _shot?.Live == true && !_former && !_moved && Wallpaper.Source(Home.Bounds) != 0) shot = _shot;
             (_shot, _retake, _former, _takenAt) = (shot, false, false, DateTime.UtcNow);
             if (!_drifts) _desk.TidySoon();
         }
@@ -847,7 +860,7 @@ public sealed partial class DockWindow : Window
         if (stamp != _dress) return;
         if (image is not null) (_dressed, _dressedBlur) = (_shot, look.Blur);
         SetTone();
-        _glass.Dress(image, Desk.LightAt(_shot, Left, Top), _shot.LightColor, Desk.TintColor(look, _shot, _light), look);
+        _glass.Dress(image, Desk.LightAt(_shot, Left, Top, Dpi), _shot.LightColor, Desk.TintColor(look, _shot, _light), look);
         _moved = false;
         if (!_carried) _wall = null;
         Trust();
@@ -932,7 +945,7 @@ public sealed partial class DockWindow : Window
         _selector.Width = _selector.Height = double.NaN;
         foreach (FrameworkElement child in _selector.Children) child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double w = _selector.Children.Cast<FrameworkElement>().Max(c => c.DesiredSize.Width), h = _selector.Children.Cast<FrameworkElement>().Max(c => c.DesiredSize.Height);
-        return Upright ? new Size(Math.Clamp(w, 200 * s, 240 * s), h + 92 * s) : new Size(Math.Clamp(w, 250 * s, SystemParameters.WorkArea.Width - 200), 54 * s);
+        return Upright ? new Size(Math.Clamp(w, 200 * s, 240 * s), h + 92 * s) : new Size(Math.Clamp(w, 250 * s, Area.Width - 200), 54 * s);
     }
 
     private void BuildSelector()
@@ -1064,9 +1077,19 @@ public sealed partial class DockWindow : Window
             var ids = visible.Select(s => s.Id).ToHashSet();
             var wanted = Library.Fold(text);
             var games = visible.Any(s => s.Kind == SectionKind.Games) ? Library.Query(_hub.Games, new LibraryFilter(text), SortMode.Recent) : [];
-            return games.Select(Of).Concat(ItemLibrary.Search(_hub.Items.Where(i => ids.Contains(i.SectionId)), text).Select(Of))
+            var own = games.Select(Of).Concat(ItemLibrary.Search(_hub.Items.Where(i => ids.Contains(i.SectionId)), text).Select(Of))
                 .OrderBy(t => t.Item?.Missing == true)
                 .ThenBy(t => Library.Fold(t.Title).StartsWith(wanted, StringComparison.Ordinal) ? 0 : t.Title.Split(' ', '-', '(').Any(w => Library.Fold(w).StartsWith(wanted, StringComparison.Ordinal)) ? 1 : 2).ToList();
+            // Then what is installed and was never added, and what is written.
+            var known = own.Select(t => Library.Fold(t.Title)).ToHashSet();
+            own.AddRange(ItemLibrary.Search(_hub.Programs, text).Where(p => known.Add(Library.Fold(p.Title))).Take(12).Select(p => new Tile(p.Title, L.T("Instalado en este PC"), Item: p)));
+            own.AddRange(_hub.Notes.Find(visible.Where(BarPage.Suits).Select(s => s.Id), text).Take(12).Select(n =>
+            {
+                var section = visible.First(s => s.Id == n.Section);
+                var words = string.Join(' ', n.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                return new Tile(words.Length > 80 ? words[..80] + "…" : words, L.F($"En {section.Name}"), Glyph: Signs.For(section), Act: () => _desk.Visit(section));
+            }));
+            return own;
         }
         if (Current is not { } section || BarPage.Suits(section)) return [];
         if (section.Kind == SectionKind.Games)
@@ -1233,7 +1256,7 @@ public sealed partial class DockWindow : Window
         button.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
-            Pop(tile.Game is { } g ? Menus.Game(_desk, g, _searching ? null : Current) : tile.Item is { } i ? Menus.Item(_desk, i) : Current is { } section ? Menus.Section(_desk, section) : null, button);
+            Pop(tile.Act is not null ? null : tile.Game is { } g ? Menus.Game(_desk, g, _searching ? null : Current) : tile.Item is { } i ? Menus.Item(_desk, i) : Current is { } section ? Menus.Section(_desk, section) : null, button);
         };
         Point? pressed = null;
         button.PreviewMouseLeftButtonDown += (_, e) => pressed = e.GetPosition(this);
@@ -1447,12 +1470,19 @@ public sealed partial class DockWindow : Window
         else if (_page is not null) Soft(_page.Hint);
         else if (Current is { Kind: SectionKind.Items } && _tiles.Count == 1) Soft(_hub.ItemErrors.Count > 0 ? L.T("Está vacía o no se encuentra su carpeta") : L.T("Arrastra aquí lo que quieras tener a mano"));
 
-        void Soft(string words) => _caption.Inlines.Add(new System.Windows.Documents.Run(words) { FontWeight = FontWeights.Normal, Foreground = (Brush)Resources["GlassSoft"] });
+        void Soft(string words)
+        {
+            var run = new System.Windows.Documents.Run(words) { FontWeight = FontWeights.Normal };
+            // Opening may turn the glass from dark to light with this already written: its ink has to turn too.
+            run.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "GlassSoft");
+            _caption.Inlines.Add(run);
+        }
     }
 
+    /// <summary>In the line under its things, or on its own over the screen while that line is not in view.</summary>
     public void Say(string message)
     {
-        if (!_open) return;
+        if (!_open || _bare) { _hub.Notify(message); return; }
         _message.Stop();
         _caption.Inlines.Clear();
         _caption.Inlines.Add(message);
@@ -1500,14 +1530,14 @@ public sealed partial class DockWindow : Window
 
     private void Launch(Tile tile)
     {
+        if (tile.Act is { } act) { act(); return; }
         if (tile.Glyph == Ui.GridIcon) { CloseNow(); _desk.OpenLibrary(); return; }
         if (tile.Glyph is not null) { if (Current is { } section) Pop(Menus.Add(_desk, section), _made.GetValueOrDefault(_tiles.IndexOf(tile)) ?? (UIElement)_tray); return; }
         if (tile.Game is { } game)
         {
             game = _hub.Find(game.Id) ?? game;
             if (game.State == InstallState.Broken) { CloseNow(); _desk.OpenLibrary(game.Id); return; }
-            _hub.Launch(game);
-            if (_hub.IsRunning(game.Id)) return;
+            if (_hub.Launch(game)) _ = StepAsideAsync();
         }
         else if (tile.Item is { } item) _ = OpenAsync(item);
     }
@@ -1517,9 +1547,14 @@ public sealed partial class DockWindow : Window
         Say(L.F($"Abriendo {item.Title}…"));
         Sounds.Play(Cue.Launch, 0.7);
         // The shell can take its time with network paths and large programs.
-        if (await Task.Run(() => ItemLauncher.Open(item)) is { } error) { Say(error); return; }
+        if (await Task.Run(() => ItemLauncher.Open(item)) is { } error) { _hub.Notify(error); return; }
+        await StepAsideAsync();
+    }
+
+    private async Task StepAsideAsync()
+    {
         await Task.Delay(700);
-        CloseNow();
+        if (_handle != 0) CloseNow();
     }
 
     private void CloseNow()
@@ -1669,7 +1704,7 @@ public sealed partial class DockWindow : Window
     public void Order()
     {
         _ordering = true;
-        var raised = _open && (!_pinned || Attended) || _carried || _desk.IsArranging || _desk.ShowingDesktop || Config.OnTop && !_desk.FullScreen;
+        var raised = _open && (!_pinned || Attended) || _carried || _desk.IsArranging || _desk.ShowingDesktop || Config.OnTop && !Hushed;
         Native.SetWindowPos(_handle, !raised ? Native.HWND_BOTTOM : _desk.Front != 0 ? _desk.Front : Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         _ordering = false;
     }
@@ -1687,6 +1722,13 @@ public sealed partial class DockWindow : Window
         Fill(animate: false);
         TakeKeyboard();
         _box.Focus();
+        _ = FindProgramsAsync();
+    }
+
+    private async Task FindProgramsAsync()
+    {
+        // Whoever types faster than the disk sees them join what is already there.
+        if (await _hub.FindProgramsAsync() && Finding && _open) { var at = _selected; Fill(animate: false); if (at >= 0 && at < _tiles.Count) Select(at); }
     }
 
     /// <summary>The bar only takes the keyboard to search or to write on a page.</summary>
@@ -1813,7 +1855,6 @@ public sealed partial class DockWindow : Window
         _hub.GamesChanged -= Reload;
         _hub.ItemsChanged -= Reload;
         _hub.RunningChanged -= Describe;
-        _hub.Notified -= Say;
         _desk.Pulse.Changed -= OnPulse;
         foreach (var t in new[] { _hover, _after, _message, _glimpse }) t.Stop();
         DropPage();

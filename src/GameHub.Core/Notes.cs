@@ -61,6 +61,17 @@ public sealed class NotesData
         return value;
     }
 
+    /// <summary>What is written in these sections and holds all those words. Of a key, only what it is for: never the key.</summary>
+    public List<(string Section, string Text)> Find(IEnumerable<string> sections, string text)
+    {
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Library.Fold).Where(w => w.Length > 0).ToList();
+        if (words.Count == 0) return [];
+        return sections.SelectMany(id =>
+            Boards.GetValueOrDefault(id)?.Cards.Select(c => (id, c.Kind == CardKind.Key ? c.Title : c.Text))
+            ?? Tasks.GetValueOrDefault(id)?.Where(t => t.Daily || t.Done is null).Select(t => (id, t.Text)) ?? [])
+            .Where(x => Library.Fold(x.Item2) is var said && words.All(w => said.Contains(w, StringComparison.Ordinal))).ToList();
+    }
+
     public void Forget(string section)
     {
         Boards.Remove(section);

@@ -44,7 +44,9 @@ public static class Sounds
         // The small ones repeat the most. The ones with notes stay in tune.
         var loose = cue is Cue.Tick or Cue.Brush ? 0.03 : 0.006;
         // It comes a little from where the hand is.
-        var side = Native.Cursor().X / Wallpaper.Screen().Width - 0.5;
+        var at = Native.Cursor();
+        var screen = Displays.At(at).Bounds;
+        var side = (at.X - screen.X) / screen.Width - 0.5;
         Send(new Order(name, (float)(_level * volume * (0.92 + 0.08 * Chance.NextDouble())), (float)(pitch * (1 + loose * (2 * Chance.NextDouble() - 1))), (float)Math.Clamp(side, -0.5, 0.5)));
     }
 
