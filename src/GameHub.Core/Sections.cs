@@ -9,7 +9,7 @@ public enum ItemSort { Auto, Name, Newest, Oldest, Type }
 public enum DockEdge { Bottom, Top, Left, Right }
 public enum DockShape { Bar, Drop, Line }
 public enum WidgetKind { Clock, Date, Weather, Moon, Greeting, Music, Memory }
-public enum ClockStyle { Light, Bold, Stacked, Words, Analog, Classic, Dots }
+public enum ClockStyle { Light, Bold, Stacked, Words, Analog, Classic, Dots, Roman, Numerals, Flip, Ring, Orbit, Bauhaus, Outline, Duo }
 public enum GlassColor { Wallpaper, Neutral, Custom }
 /// <summary>How the glass moves: without rebound, flowing, or springy.</summary>
 public enum GlassMotion { Calm, Liquid, Elastic }
@@ -36,7 +36,7 @@ public sealed class HubSection
     public List<string> Order { get; set; } = [];
     /// <summary>Only for items; games follow the setting they share with the library.</summary>
     public ItemSort Sort { get; set; }
-    /// <summary>Size its things take while its bar is pinned, before the scale of the bar. Null leaves the usual one.</summary>
+    /// <summary>Size of a board or a list, before the scale of the bar. Null leaves the usual one. Other sections take that of their bar.</summary>
     public double? PinnedWidth { get; set; }
     public double? PinnedHeight { get; set; }
     public bool Visible { get; set; } = true;
@@ -49,10 +49,28 @@ public sealed class DockConfig
     public DockEdge Edge { get; set; } = DockEdge.Bottom;
     /// <summary>0 start, 1 center, 2 end.</summary>
     public int Align { get; set; } = 1;
+    /// <summary>
+    /// Where the user left it by hand, as fractions of the work area: the middle of the bar along its edge, and the
+    /// side from which it opens. Null while it is in one of the twelve places given by <see cref="Edge"/> and <see cref="Align"/>.
+    /// </summary>
+    public double? X { get; set; }
+    public double? Y { get; set; }
     public double Size { get; set; } = 100;
+    /// <summary>
+    /// Room for things in the open bar, along its edge of the screen and away from it, before <see cref="Size"/>.
+    /// It is the same pinned or not. Null follows <see cref="HubSettings.Columns"/> and <see cref="HubSettings.Rows"/>.
+    /// </summary>
+    public double? Long { get; set; }
+    public double? Deep { get; set; }
+    /// <summary>Size of the icons and covers in it, as a percentage, apart from that of the bar.</summary>
+    public double Things { get; set; } = 100;
     public double Gap { get; set; } = 26;
     public DockShape Shape { get; set; } = DockShape.Bar;
     public List<WidgetKind> Widgets { get; set; } = [WidgetKind.Clock];
+    /// <summary>How this bar tells the time. Null follows <see cref="HubSettings.Clock"/>.</summary>
+    public ClockStyle? Clock { get; set; }
+    /// <summary>Stays over the windows of other programs, except when one fills the screen.</summary>
+    public bool OnTop { get; set; }
     /// <summary>What a bar with its own section shows at rest, before its widgets.</summary>
     public SignLook Sign { get; set; } = SignLook.Icon;
     /// <summary>Id of the section with which the bar stays open. Null, as by default, closes it when the pointer leaves.</summary>
@@ -77,6 +95,14 @@ public sealed class GlassConfig
     public double Round { get; set; } = 100;
     public GlassColor Color { get; set; }
     public string Custom { get; set; } = "#7FA7D9";
+
+    /// <summary>Uses a colour of the user's own, with enough of it to be seen.</summary>
+    public void Dye(string? hex = null)
+    {
+        Color = GlassColor.Custom;
+        if (hex is not null) Custom = hex;
+        Tint = Math.Max(Tint, 45);
+    }
 
     /// <summary>Loads the values of a preset. An unknown name changes nothing.</summary>
     public void Apply(string style)

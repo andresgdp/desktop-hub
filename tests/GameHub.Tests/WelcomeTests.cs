@@ -41,6 +41,22 @@ public class WelcomeTests
     }
 
     [Fact]
+    public void Suggested_tabs_are_added_once_and_not_beside_the_folder_they_show()
+    {
+        using var box = new Sandbox();
+        var data = new HubData();
+        Layout.Ensure(data.Settings);
+        var plan = new WelcomePlan();
+        plan.Folders.Add((box.Folder("Down"), "Descargas"));
+        plan.Starters.Add(("Recientes", box.At("Down"), ItemSort.Newest, "rayo"));
+        plan.Starters.Add(("Proyecto", null, ItemSort.Auto, "maletin"));
+        plan.Apply(data.Settings, data);
+        plan.Apply(data.Settings, data);
+        Assert.Equal(["Juegos", "Descargas", "Proyecto"], data.Settings.Sections.Select(x => x.Name));
+        Assert.Equal("maletin", data.Settings.Sections[2].Icon);
+    }
+
+    [Fact]
     public void An_empty_plan_changes_nothing()
     {
         var data = new HubData();

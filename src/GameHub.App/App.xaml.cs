@@ -9,6 +9,7 @@ namespace GameHub.App;
 public partial class App : Application
 {
     // With a data folder of its own, it runs beside the usual one.
+    // Still the name from before it was called Desklean, so that a copy of then and one of now never write the same data at once.
     private static readonly string InstanceName = "DesktopGameHub.Instance" + (HubStore.OwnFolder is { } own ? "." + own.ToLowerInvariant().Replace('\\', '/') : "");
     private EventWaitHandle? _openSignal;
     private Hub _hub = null!;
@@ -32,6 +33,7 @@ public partial class App : Application
         Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(Timeline), new FrameworkPropertyMetadata(Native.RefreshRate()));
 
         _hub = new Hub(new HubStore(HubStore.DefaultFolder));
+        if (HubStore.OwnFolder is null) Hub.RenameStartup();
         _hub.Launched += CloseStage;
         _desk = new Desk(_hub);
         _desk.LibraryRequested += OpenStage;

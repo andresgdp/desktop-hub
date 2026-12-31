@@ -10,10 +10,12 @@ using GameHub.Core;
 
 namespace GameHub.App;
 
-/// <summary>The expanded library. Rises from the edge where the strip lives and closes when it loses focus.</summary>
+/// <summary>The library: a pane of the same glass as the bars, which rises from an edge of the screen and closes when it loses focus.</summary>
 public partial class StageWindow : Window
 {
     private static readonly QuinticEase Ease = new() { EasingMode = EasingMode.EaseOut };
+    /// <summary>Around the pane, for its shadow. Windows does not let a window be much larger than the screen.</summary>
+    private double Halo => Math.Min(48, Gap + 8);
     private readonly Hub _hub;
     private readonly Gamepad _pad = new();
     private readonly TranslateTransform _parallax = new();
@@ -23,6 +25,7 @@ public partial class StageWindow : Window
     private string? _heroPath;
     private int _request;
     private bool _closing;
+    private int _dress;
 
     public StageWindow(Hub hub, string? gameId)
     {
@@ -31,7 +34,24 @@ public partial class StageWindow : Window
         InitializeComponent();
         this.Speaking();
         (_front, _back) = (HeroA, HeroB);
-        // Slightly larger than the window, so parallax never uncovers an edge.
+        Ui.Tone(Resources, light: false);
+        DrawerScroll.Style = Ui.Look("OverScroll");
+        Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Ui.Look("ThinScroll");
+        SearchSign.Content = Ui.Icon(Ui.SearchIcon, 20);
+        foreach (var (sign, name, act) in new (string, string, Action)[]
+        {
+            (Ui.PlusIcon, L.T("Añadir juego"), () => OpenDrawer(new EditPanel(_hub, this, null))),
+            (Ui.GearIcon, L.T("Ajustes"), () => OpenDrawer(new SettingsPanel(_hub, this))),
+            (Ui.CloseIcon, L.T("Cerrar"), Dismiss),
+        })
+        {
+            var button = Ui.IconPress(sign, name, act, 44, 22);
+            button.Margin = new Thickness(0, 0, sign == Ui.CloseIcon ? 0 : 8, 0);
+            Tools.Children.Add(button.Paint(BackgroundProperty, "GlassFill"));
+        }
+        Sheet.Margin = new Thickness(Halo);
+        Sheet.SizeChanged += (_, e) => Sheet.Clip = new RectangleGeometry(new Rect(e.NewSize), Round, Round);
+        // Slightly larger than the pane, so parallax never uncovers an edge.
         Scene.RenderTransformOrigin = new Point(0.5, 0.5);
         Scene.RenderTransform = new TransformGroup { Children = { new ScaleTransform(1.03, 1.03), _parallax } };
         Rail.SelectionChanged += g => _ = ShowAsync(g);
@@ -44,6 +64,11 @@ public partial class StageWindow : Window
         PreviewKeyDown += OnKey;
         MouseWheel += (_, e) => { if (!DrawerOpen) Rail.Step(e.Delta < 0 ? 1 : -1); };
         MouseMove += OnParallax;
+        if (Desk.Current is { } desk)
+        {
+            desk.WallpaperChanged += Restyle;
+            Closed += (_, _) => desk.WallpaperChanged -= Restyle;
+        }
         Deactivated += (_, _) => { if (!DialogOpen) Dismiss(); };
     }
 
@@ -52,19 +77,36 @@ public partial class StageWindow : Window
     private bool DrawerOpen => DrawerLayer.Visibility == Visibility.Visible;
     private HubGame? Current => _hub.Find(_selectedId);
 
-    public void Present()
+    private double Round => 34 * _hub.Settings.Glass.Round / 100;
+    /// <summary>It keeps the same distance to the edge as the bars.</summary>
+    private double Gap => Math.Clamp(_hub.Settings.Docks.FirstOrDefault(d => d.Id == "main")?.Gap ?? 26, 8, 60);
+
+    private void Restyle() => _ = DressAsync();
+
+    private async Task DressAsync()
+    {
+        var stamp = ++_dress;
+        await GlassDialog.DressAsync(Pane, _hub.Settings.Glass, new Rect(Left, _rest, Width, Height), Halo, () => stamp == _dress && !_closing);
+    }
+
+    private double _rest;
+
+    public async void Present()
     {
         var area = SystemParameters.WorkArea;
-        Width = area.Width;
-        Height = _hub.Settings.StageSize == StageSize.FullArea ? area.Height : Math.Min(area.Height, Math.Max(640, area.Width * 0.37));
-        Left = area.Left;
+        double gap = Gap, most = area.Height - 2 * gap;
+        var tall = _hub.Settings.StageSize == StageSize.FullArea ? most : Math.Min(most, Math.Max(640, area.Width * 0.36));
+        (Width, Height, Left) = (area.Width - 2 * gap + 2 * Halo, tall + 2 * Halo, area.Left + gap - Halo);
         var bottom = _hub.Settings.StripEdge == StripEdge.Bottom;
-        var rest = bottom ? area.Bottom - Height : area.Top;
-        Rail.TileHeight = Math.Clamp(Height * 0.33, 220, 420);
+        var rest = _rest = bottom ? area.Bottom - gap - tall - Halo : area.Top + gap - Halo;
+        Rail.TileHeight = Math.Clamp(tall * 0.33, 210, 420);
         RailRow.Height = new GridLength(Rail.TileHeight);
         Rail.Animations = _hub.Settings.Animations;
         Refresh();
 
+        // Never shown before its glass is ready.
+        await DressAsync();
+        if (_closing) return;
         Top = _hub.Settings.Animations ? bottom ? area.Bottom - 1 : area.Top - Height + 1 : rest;
         Show();
         Activate();
@@ -72,7 +114,7 @@ public partial class StageWindow : Window
         Rail.Focusable = true;
         Rail.FocusVisualStyle = null;
         Keyboard.Focus(Rail);
-        if (_hub.Settings.Animations) Slide(Top, rest, 320, null);
+        if (_hub.Settings.Animations) Slide(Top, rest, 420, null);
     }
 
     public void Dismiss()
@@ -126,6 +168,7 @@ public partial class StageWindow : Window
     private void OnSettingsChanged()
     {
         Rail.Animations = _hub.Settings.Animations;
+        Restyle();
         Refresh();
     }
 
@@ -168,7 +211,7 @@ public partial class StageWindow : Window
             var tab = new RadioButton
             {
                 Content = name, Tag = filter, GroupName = "Tabs",
-                Style = (Style)FindResource("Tab"),
+                Style = Ui.Look("Segment"), Margin = new Thickness(tabs[0].Name == name ? 0 : 4, 0, 0, 0), MinWidth = 64,
                 IsChecked = filter == _filter with { Search = "" },
             };
             tab.Click += (_, _) => Apply(filter with { Search = _filter.Search });
@@ -200,7 +243,9 @@ public partial class StageWindow : Window
 
         Play.Content = Text.Action(game, running);
         Play.IsEnabled = !running;
-        Favorite.Content = game.Favorite ? "\uE735" : "\uE734";
+        var star = (System.Windows.Shapes.Path)Ui.Icon(Ui.StarIcon, 22);
+        if (game.Favorite) star.SetBinding(System.Windows.Shapes.Shape.FillProperty, new System.Windows.Data.Binding(nameof(star.Stroke)) { RelativeSource = System.Windows.Data.RelativeSource.Self });
+        Favorite.Content = star;
         AutomationProperties.SetName(Favorite, game.Favorite ? L.T("Quitar de favoritos") : L.T("Añadir a favoritos"));
         Favorite.ToolTip = AutomationProperties.GetName(Favorite);
         Facts.Children.Clear();
@@ -231,9 +276,11 @@ public partial class StageWindow : Window
     private void AddFact(string text, bool strong = false)
     {
         if (text.Length == 0) return;
-        var fact = new TextBlock { Text = text, FontSize = 17, Margin = new Thickness(0, 0, 30, 0) };
-        fact.SetResourceReference(TextBlock.ForegroundProperty, strong ? "Accent" : "Ink");
-        Facts.Children.Add(fact);
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        // The colour of the game marks what it is doing.
+        if (strong) row.Children.Add(new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 1, 8, 0), VerticalAlignment = VerticalAlignment.Center }.Paint(Border.BackgroundProperty, "Accent"));
+        row.Children.Add(Ui.Words(text, 14.5, weight: FontWeights.Medium));
+        Facts.Children.Add(new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 6, 14, 7), Margin = new Thickness(0, 0, 8, 8), Child = row }.Paint(Border.BackgroundProperty, "GlassFill"));
     }
 
     private void ShowHero(string key, ImageSource? image, Color accent)
@@ -260,8 +307,7 @@ public partial class StageWindow : Window
 
     private static DrawingImage Glow(Color accent)
     {
-        var ink = Color.FromRgb(0x10, 0x14, 0x1E);
-        var brush = new RadialGradientBrush(Images.Mix(ink, accent, 0.6), Images.Mix(ink, accent, 0.08))
+        var brush = new RadialGradientBrush(Color.FromArgb(0x90, accent.R, accent.G, accent.B), Color.FromArgb(0, accent.R, accent.G, accent.B))
         {
             Center = new Point(0.74, 0.3), GradientOrigin = new Point(0.74, 0.3), RadiusX = 0.6, RadiusY = 0.9,
         };
@@ -387,8 +433,5 @@ public partial class StageWindow : Window
     private void OnPlay(object sender, RoutedEventArgs e) => PlaySelected();
     private void OnFavorite(object sender, RoutedEventArgs e) => ToggleFavorite();
     private void OnEdit(object sender, RoutedEventArgs e) { if (Current is { } game) OpenDrawer(new EditPanel(_hub, this, game)); }
-    private void OnAdd(object sender, RoutedEventArgs e) => OpenDrawer(new EditPanel(_hub, this, null));
-    private void OnSettings(object sender, RoutedEventArgs e) => OpenDrawer(new SettingsPanel(_hub, this));
-    private void OnDismiss(object sender, RoutedEventArgs e) => Dismiss();
     private void OnDrawerOutside(object sender, MouseButtonEventArgs e) => CloseDrawer();
 }

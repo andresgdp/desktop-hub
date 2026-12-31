@@ -25,10 +25,14 @@ public sealed class Desk : IDisposable
     private readonly DispatcherTimer _wallpaper = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(6) };
     // Looks at the wallpaper more often at first, then once a minute, to learn behind which bars it moves.
     private readonly DispatcherTimer _drift = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
+    // Over a moving wallpaper the bent edge moves with it.
+    private readonly DispatcherTimer _live = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
+    private bool _following;
     private int _looks;
     private bool _looking;
     private ContextMenu? _menu;
     private Personalize? _panel;
+    private Configuration? _configuration;
     private WelcomeGuide? _guide;
     private int _tries, _beats;
     private nint _source;
@@ -40,7 +44,7 @@ public sealed class Desk : IDisposable
         Current = this;
         Hub = hub;
         _pulse = new Pulse(hub);
-        _marker = new HwndSource(new HwndSourceParameters("DesktopGameHub.Marker", 0, 0) { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = (int)Native.WS_EX_TOOLWINDOW });
+        _marker = new HwndSource(new HwndSourceParameters("Desklean.Marker", 0, 0) { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = (int)Native.WS_EX_TOOLWINDOW });
         Native.SetWindowPos(_marker.Handle, Native.HWND_BOTTOM, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         _marker.AddHook(OnMessage);
         const uint keys = Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT;
@@ -83,6 +87,8 @@ public sealed class Desk : IDisposable
     public Hub Hub { get; }
     public Pulse Pulse => _pulse;
     public bool ShowingDesktop { get; private set; }
+    /// <summary>A game or a film fills the screen: not even the bars that are always in view go over it.</summary>
+    public bool FullScreen { get; private set; }
     public event Action<string?>? LibraryRequested;
 
     public void Start()
@@ -92,6 +98,8 @@ public sealed class Desk : IDisposable
         _pulse.Beat();
         _watch.Start();
         _wallpaper.Start();
+        _live.Tick += (_, _) => _ = FollowWallpaperAsync();
+        _live.Start();
         // Otherwise the first look would take the current wallpaper for a new one.
         _source = Wallpaper.Source();
         _drift.Start();
@@ -155,6 +163,25 @@ public sealed class Desk : IDisposable
         finally { _looking = false; }
     }
 
+    private async Task FollowWallpaperAsync()
+    {
+        if (_following || FullScreen || _source == 0) return;
+        var docks = _docks.Values.Where(d => d.FollowsWallpaper).ToList();
+        // Nothing moves, or nothing of it can be seen: looking once a second is enough.
+        _live.Interval = TimeSpan.FromMilliseconds(docks.Count == 0 ? 1000 : 100);
+        if (docks.Count == 0) return;
+        _following = true;
+        try
+        {
+            var (turn, engine) = (_change, _source);
+            var areas = docks.ConvertAll(d => d.Around_());
+            var seen = await Task.Run(() => Wallpaper.Follow(engine, areas));
+            if (seen is null || turn != _change) return;
+            for (var i = 0; i < docks.Count; i++) docks[i].FollowWallpaper(seen[i], areas[i]);
+        }
+        finally { _following = false; }
+    }
+
     private void RetakeAll()
     {
         foreach (var dock in _docks.Values) dock.Retake();
@@ -171,8 +198,46 @@ public sealed class Desk : IDisposable
         foreach (var id in wanted)
         {
             if (_docks.TryGetValue(id, out var dock)) dock.Apply();
-            else (_docks[id] = new DockWindow(this, id)).Prepare();
+            else { (_docks[id] = new DockWindow(this, id)).Prepare(); if (IsArranging) _docks[id].Arranging(true); }
         }
+    }
+
+    // ---- Arranging ----
+
+    public bool IsArranging { get; private set; }
+    /// <summary>A bar was moved, joined or taken apart with the mouse.</summary>
+    public event Action? Moved;
+    public void TellMoved() => Moved?.Invoke();
+    public DockWindow? HubAt(Point p, DockWindow? except) => _docks.Values.FirstOrDefault(d => d != except && d.Covers(p));
+    public Rect? WhereIs(string dockId) => _docks.TryGetValue(dockId, out var dock) ? dock.Shape : null;
+    public DockWindow? Bar(string dockId) => _docks.GetValueOrDefault(dockId);
+    public void Peek(string dockId) => _docks.GetValueOrDefault(dockId)?.Peek();
+
+    /// <summary>The bar that was touched last while arranging them.</summary>
+    public void Choose(string dockId)
+    {
+        foreach (var dock in _docks.Values) dock.Mark(dock.Id == dockId);
+        _panel?.Point(dockId);
+    }
+
+    /// <summary>Brings all the bars forward to be moved with the mouse, until the user says it is done.</summary>
+    public void Arrange()
+    {
+        if (IsArranging) return;
+        IsArranging = true;
+        _panel?.Hide();
+        _configuration?.Close();
+        foreach (var dock in _docks.Values) dock.Arranging(true);
+        var note = new ArrangeNote(this);
+        note.Closed += (_, _) =>
+        {
+            IsArranging = false;
+            foreach (var dock in _docks.Values) dock.Arranging(false);
+            if (_panel is null) return;
+            _panel.Show();
+            _panel.Activate();
+        };
+        note.Present();
     }
 
     public void OpenLibrary(string? gameId = null) => LibraryRequested?.Invoke(gameId);
@@ -182,9 +247,20 @@ public sealed class Desk : IDisposable
     public void Personalize(string dockId, string page = "lugar")
     {
         if (_panel is not null) { _panel.Go(dockId, page); _panel.Activate(); return; }
+        _configuration?.Close();
         _panel = new Personalize(this, dockId, page);
         _panel.Closed += (_, _) => _panel = null;
         _panel.Present();
+    }
+
+    /// <summary>Only one of both windows at a time: they are for different things and would cover each other.</summary>
+    public void Configure()
+    {
+        if (_configuration is not null) { _configuration.Activate(); return; }
+        _panel?.Close();
+        _configuration = new Configuration(this);
+        _configuration.Closed += (_, _) => _configuration = null;
+        _configuration.Present();
     }
 
     public void Welcome()
@@ -202,10 +278,10 @@ public sealed class Desk : IDisposable
         _docks.Clear();
         Hub.Speak(language);
         if (_guide is { } guide) { guide.Close(); Welcome(); }
-        if (_panel is not { } panel) return;
-        var dockId = panel.DockId;
-        panel.Close();
-        Personalize(dockId, "uso");
+        _panel?.Close();
+        if (_configuration is null) return;
+        _configuration.Close();
+        Configure();
     }
 
     public void Track(ContextMenu menu)
@@ -234,8 +310,9 @@ public sealed class Desk : IDisposable
     private void FollowDesktop()
     {
         var showing = Native.DesktopCovers(_marker.Handle);
-        if (showing == ShowingDesktop) return;
-        ShowingDesktop = showing;
+        var full = Native.FullScreen();
+        if (showing == ShowingDesktop && full == FullScreen) return;
+        (ShowingDesktop, FullScreen) = (showing, full);
         foreach (var dock in _docks.Values) dock.Order();
     }
 
@@ -270,12 +347,17 @@ public sealed class Desk : IDisposable
     public static Point LightAt(WallShot shot, double left, double top) =>
         new(shot.Light.X * SystemParameters.PrimaryScreenWidth - left, shot.Light.Y * SystemParameters.PrimaryScreenHeight - top);
 
+    public static Color? Parse(string hex)
+    {
+        try { return ColorConverter.ConvertFromString(hex) as Color?; }
+        catch (FormatException) { return null; }
+    }
+
     public static Color TintColor(GlassConfig look, WallShot shot, bool light)
     {
         if (look.Color == GlassColor.Custom)
         {
-            try { if (ColorConverter.ConvertFromString(look.Custom) is Color own) return own; }
-            catch (FormatException) { }
+            if (Parse(look.Custom) is { } own) return own;
         }
         if (look.Color == GlassColor.Neutral) return light ? Color.FromRgb(240, 242, 245) : Color.FromRgb(15, 17, 19);
         double max = Math.Max((byte)1, Math.Max(shot.Tone.R, Math.Max(shot.Tone.G, shot.Tone.B)));
@@ -291,6 +373,7 @@ public sealed class Desk : IDisposable
         _changes.Dispose();
         _watch.Stop();
         _drift.Stop();
+        _live.Stop();
         _marker.Dispose();
     }
 }

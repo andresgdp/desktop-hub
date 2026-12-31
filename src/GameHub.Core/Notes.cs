@@ -37,6 +37,10 @@ public sealed class TaskItem
     public DateOnly Day { get; set; }
     /// <summary>The day it was ticked. Null while it is pending.</summary>
     public DateOnly? Done { get; set; }
+    /// <summary>Comes back every day, from <see cref="Day"/> on.</summary>
+    public bool Daily { get; set; }
+    /// <summary>The days a daily task was ticked.</summary>
+    public List<DateOnly> DoneOn { get; set; } = [];
 }
 
 /// <summary>What the user writes in the hub, by section. Kept apart from the settings, which are saved far more often.</summary>
@@ -69,20 +73,47 @@ public static class DayTasks
 {
     /// <summary>Pending ones first; each group keeps the order of the list.</summary>
     public static List<TaskItem> On(IEnumerable<TaskItem> tasks, DateOnly day, DateOnly today) =>
-        tasks.Where(t => DayOf(t, today) == day).OrderBy(t => t.Done is not null).ToList();
+        tasks.Where(t => t.Daily ? day >= t.Day && (day >= today || t.DoneOn.Contains(day)) : DayOf(t, today) == day).OrderBy(t => IsDone(t, day)).ToList();
+
+    public static bool IsDone(TaskItem task, DateOnly day) => task.Daily ? task.DoneOn.Contains(day) : task.Done is not null;
 
     public static DateOnly DayOf(TaskItem task, DateOnly today) => task.Done ?? (task.Day < today ? today : task.Day);
 
-    public static TaskItem? Add(List<TaskItem> tasks, string text, DateOnly day)
+    public static TaskItem? Add(List<TaskItem> tasks, string text, DateOnly day, bool daily = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
-        var task = new TaskItem { Id = Guid.NewGuid().ToString("N"), Text = text.Trim(), Day = day };
+        var task = new TaskItem { Id = Guid.NewGuid().ToString("N"), Text = text.Trim(), Day = day, Daily = daily };
         tasks.Add(task);
         return task;
     }
 
-    /// <summary>A task planned for later and ticked today stays on its day.</summary>
-    public static void Tick(TaskItem task, bool done, DateOnly today) => task.Done = !done ? null : task.Day > today ? task.Day : today;
+    /// <summary>A task planned for later and ticked today stays on its day. A daily one is only ticked for the day in view.</summary>
+    public static void Tick(TaskItem task, bool done, DateOnly today, DateOnly? view = null)
+    {
+        if (!task.Daily) { task.Done = !done ? null : task.Day > today ? task.Day : today; return; }
+        var day = view ?? today;
+        task.DoneOn.Remove(day);
+        if (done) task.DoneOn.Add(day);
+    }
+
+    /// <summary>Makes a task come back every day, or belong only to today. What was ticked today stays ticked.</summary>
+    public static void Repeat(TaskItem task, bool daily, DateOnly today)
+    {
+        if (task.Daily == daily) return;
+        if (daily)
+        {
+            task.DoneOn = task.Done is { } done ? [done] : [];
+            if (task.Day > today) task.Day = today;
+            task.Done = null;
+        }
+        else
+        {
+            task.Done = task.DoneOn.Contains(today) ? today : null;
+            task.DoneOn = [];
+            task.Day = today;
+        }
+        task.Daily = daily;
+    }
 
     /// <summary>Moves a task past the next one that is shown with it.</summary>
     public static void Step(List<TaskItem> tasks, IReadOnlyList<TaskItem> shown, TaskItem task, int by)

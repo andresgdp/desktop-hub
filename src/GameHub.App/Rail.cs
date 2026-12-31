@@ -31,7 +31,7 @@ public sealed class GameTile : Button
         RenderTransformOrigin = new Point(0, 1);
         RenderTransform = new TransformGroup { Children = { Scale, Move } };
         AutomationProperties.SetName(this, game.Title);
-        Content = new Border { Background = (Brush)Application.Current.Resources["Panel"] };
+        Content = new Border { CornerRadius = new CornerRadius(width * 0.075), Background = Ui.Brush(Color.FromArgb(0x1F, 255, 255, 255)) };
         _ = LoadAsync(width, height);
     }
 
@@ -41,12 +41,9 @@ public sealed class GameTile : Button
         var scale = (Application.Current.MainWindow is { } main ? PresentationSource.FromVisual(main) : null)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
         if (await Images.LoadAsync(Game.Artwork.Cover, (int)(width * scale)) is { } cover)
         {
-            Content = new Border
-            {
-                Background = Brushes.Black,
-                Child = new Image { Source = cover, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, Opacity = dim },
-                ClipToBounds = true,
-            };
+            var picture = new ImageBrush(cover) { Stretch = Stretch.UniformToFill };
+            RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+            Content = new Border { CornerRadius = new CornerRadius(width * 0.075), Background = Ui.Frozen(picture), Opacity = dim };
             return;
         }
 
@@ -62,18 +59,20 @@ public sealed class GameTile : Button
         stack.Children.Add(new TextBlock
         {
             Text = Game.Title,
-            FontFamily = (FontFamily)Application.Current.Resources["Display"],
-            FontSize = width * 0.105,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = (Brush)Application.Current.Resources["Ink"],
+            FontFamily = Widgets.Sans,
+            FontSize = width * 0.095,
+            FontWeight = FontWeights.Medium,
+            Foreground = Brushes.White,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxHeight = height * 0.36,
         });
-        var ink = Color.FromRgb(0x10, 0x14, 0x1E);
+        // As in the bars: a card of its own colour.
+        var ink = Color.FromRgb(0x18, 0x1B, 0x22);
         Content = new Border
         {
+            CornerRadius = new CornerRadius(width * 0.075),
             Background = new LinearGradientBrush(Images.Mix(ink, accent, 0.5), Images.Mix(ink, accent, 0.14), 90),
             Child = stack,
         };

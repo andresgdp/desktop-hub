@@ -3,6 +3,14 @@ namespace GameHub.Core;
 /// <summary>Small texts and figures for the widgets.</summary>
 public static class Moments
 {
+    public static string Roman(int number)
+    {
+        var text = "";
+        foreach (var (value, letters) in new[] { (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I") })
+            for (; number >= value; number -= value) text += letters;
+        return text;
+    }
+
     private const double SynodicMonth = 29.53058867;
     private static readonly DateTime KnownNewMoon = new(2000, 1, 6, 18, 14, 0, DateTimeKind.Utc);
 

@@ -11,7 +11,7 @@ namespace GameHub.App;
 public sealed class Hub
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RunValue = "DesktopGameHub";
+    private const string RunValue = "Desklean", FormerRunValue = "DesktopGameHub";
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
 
     private readonly HubStore _store;
@@ -312,6 +312,15 @@ public sealed class Hub
             if (running.Count < before) _ = RescanAsync();
         }
         finally { _checking = false; }
+    }
+
+    /// <summary>Whoever had it start with Windows under its former name keeps it so under the new one.</summary>
+    public static void RenameStartup()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+        if (key?.GetValue(FormerRunValue) is not string) return;
+        key.SetValue(RunValue, $"\"{Environment.ProcessPath}\" --background");
+        key.DeleteValue(FormerRunValue, throwOnMissingValue: false);
     }
 
     public bool StartsWithWindows

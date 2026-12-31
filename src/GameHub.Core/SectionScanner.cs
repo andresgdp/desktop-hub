@@ -11,11 +11,13 @@ public static partial class SectionScanner
     private static readonly string[] PageExtensions =
         [".pdf", ".doc", ".docx", ".txt", ".xls", ".xlsx", ".ppt", ".pptx", ".jpg", ".jpeg", ".png"];
 
-    private static readonly string[] OtherExtensions =
+    // Types that need no extension to be recognised. The rest show it, or a program and its settings would have one name.
+    private static readonly string[] KnownExtensions =
         [".lnk", ".url", ".exe", ".bat", ".cmd", ".ai", ".psd", ".zip", ".rar", ".mp4", ".mp3", ".csv", ".html"];
 
-    /// <summary>Types picked up from a section folder.</summary>
-    internal static bool IsListed(string path) => HasExtension(path, PageExtensions) || HasExtension(path, OtherExtensions);
+    /// <summary>A section shows everything there is in its folder, except what Office and Windows leave there for themselves.</summary>
+    internal static bool IsListed(string path) => Path.GetFileName(path) is var name
+        && !name.StartsWith("~$", StringComparison.Ordinal) && !name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase);
 
     private static bool HasExtension(string path, string[] allowed) =>
         allowed.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
@@ -77,8 +79,6 @@ public static partial class SectionScanner
             }
             return new DirectoryInfo(Path.GetFullPath(folder)).EnumerateFileSystemInfos()
                 .Where(f => (f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0
-                    && !f.Name.StartsWith("~$", StringComparison.Ordinal)
-                    && !f.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)
                     && (f is DirectoryInfo ? folders : IsListed(f.Name)))
                 .Select(f => f.FullName)
                 .ToList();
@@ -129,7 +129,7 @@ public static partial class SectionScanner
 
     private static string TitleOf(string path, bool isFolder)
     {
-        var name = isFolder ? Path.GetFileName(path) : Path.GetFileNameWithoutExtension(path);
+        var name = isFolder || !HasExtension(path, PageExtensions) && !HasExtension(path, KnownExtensions) ? Path.GetFileName(path) : Path.GetFileNameWithoutExtension(path);
         var title = name;
         foreach (var suffix in (string[])[" - Acceso directo", ".exe"])
             if (title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) title = title[..^suffix.Length];

@@ -273,4 +273,116 @@ public class LayoutTests
         }
         finally { Directory.Delete(root, recursive: true); }
     }
+
+    [Fact]
+    public void Bars_share_the_distance_most_of_them_had_unless_told_otherwise()
+    {
+        static HubSettings With(bool same) => new()
+        {
+            SameGap = same, SettledLayout = true,
+            Docks = [new() { Id = "main", Gap = 15 }, new() { Id = "a", Gap = 21 }, new() { Id = "b", Gap = 21 }],
+            Sections = [new() { Id = "m", Name = "m" }, new() { Id = "a", Name = "a", DockId = "a" }, new() { Id = "b", Name = "b", DockId = "b" }],
+        };
+        var s = With(same: true);
+        Layout.Ensure(s);
+        Assert.All(s.Docks, d => Assert.Equal(21, d.Gap));
+        s = With(same: false);
+        Layout.Ensure(s);
+        Assert.Equal([15d, 21d, 21d], s.Docks.Select(d => d.Gap));
+    }
+
+    [Fact]
+    public void A_colour_of_ones_own_is_strong_enough_to_be_seen()
+    {
+        var g = new GlassConfig();
+        g.Dye("#6B2E3C");
+        Assert.Equal((GlassColor.Custom, "#6B2E3C", 45d), (g.Color, g.Custom, g.Tint));
+        g.Tint = 80;
+        g.Dye();
+        Assert.Equal(80, g.Tint);
+    }
+
+    [Fact]
+    public void A_tab_can_go_to_any_bar_and_a_bar_to_any_place()
+    {
+        var s = new HubSettings();
+        Layout.Ensure(s);
+        var a = Layout.AddSection(s, "a");
+        var b = Layout.AddSection(s, "b");
+        var dock = Layout.Separate(s, a.Id);
+        Layout.Leave(dock, DockEdge.Top, 0.3, 1.4);
+        Assert.Equal((DockEdge.Top, 0.3, 1d), (dock.Edge, dock.X, dock.Y));
+        Layout.Join(s, b.Id, dock.Id);
+        Assert.Equal(dock.Id, b.DockId);
+        Layout.Join(s, b.Id, "no existe");
+        Assert.Equal(dock.Id, b.DockId);
+        Layout.Settle(dock, DockEdge.Left, 2);
+        Assert.Equal((DockEdge.Left, 2, null, null), (dock.Edge, dock.Align, dock.X, dock.Y));
+        Layout.Join(s, a.Id);
+        Layout.Join(s, b.Id);
+        Assert.Single(s.Docks);
+    }
+
+    [Fact]
+    public void Data_from_before_the_name_changed_stays_in_use()
+    {
+        using var box = new Sandbox();
+        Assert.Equal(Path.Combine(box.Root, "Desklean"), HubStore.FolderIn(box.Root));
+        var former = Directory.CreateDirectory(Path.Combine(box.Root, "DesktopGameHub")).FullName;
+        File.WriteAllText(Path.Combine(former, "hub.json"), "{}");
+        Assert.Equal(former, HubStore.FolderIn(box.Root));
+    }
+
+    [Fact]
+    public void A_bar_near_a_margin_or_the_middle_is_drawn_to_it()
+    {
+        Assert.Equal((126.0, 0), Layout.Snap(133, 200, 0, 1000, 26, 16));
+        Assert.Equal((500.0, 1), Layout.Snap(489, 200, 0, 1000, 26, 16));
+        Assert.Equal((874.0, 2), Layout.Snap(5000, 200, 0, 1000, 26, 16));
+        Assert.Equal((300.0, null), Layout.Snap(300, 200, 0, 1000, 26, 16));
+    }
+
+    [Theory]
+    [InlineData(DockEdge.Bottom, 1, 0, DockEdge.Top, 1)]
+    [InlineData(DockEdge.Bottom, 0, 1, DockEdge.Left, 1)]
+    [InlineData(DockEdge.Bottom, 2, 2, DockEdge.Bottom, 2)]
+    [InlineData(DockEdge.Left, 2, 2, DockEdge.Right, 2)]
+    public void Dropped_on_a_recommended_place_it_is_the_same_as_choosing_it(DockEdge from, int column, int row, DockEdge edge, int align)
+    {
+        var dock = new DockConfig { Id = "x", Edge = from, X = 0.2, Y = 0.2 };
+        Layout.Drop(dock, column, row, 0.4, 0.4, 0.6, 0.5);
+        Assert.Equal((edge, align, null, null), (dock.Edge, dock.Align, dock.X, dock.Y));
+    }
+
+    [Fact]
+    public void Dropped_anywhere_else_it_opens_towards_the_side_with_more_room()
+    {
+        var dock = new DockConfig { Id = "x" };
+        Layout.Drop(dock, null, null, 0.2, 0.1, 0.4, 0.2);
+        Assert.Equal((DockEdge.Top, 0.1), (dock.Edge, dock.Y));
+        Assert.Equal(0.3, dock.X!.Value, 6);
+        Layout.Drop(dock, 0, null, 0.02, 0.6, 0.2, 0.7);
+        Assert.Equal((DockEdge.Left, 0.0), (dock.Edge, dock.X));
+        Assert.Equal(0.65, dock.Y!.Value, 6);
+    }
+
+    [Fact]
+    public void A_bar_takes_the_size_given_to_its_pinned_tab_and_a_board_keeps_its_own()
+    {
+        var s = new HubSettings();
+        s.Docks.Add(new DockConfig { Id = "main", Pinned = "b" });
+        s.Docks.Add(new DockConfig { Id = "c", Edge = DockEdge.Left });
+        s.Sections.AddRange([
+            new() { Id = "a", Name = "A", PinnedWidth = 300, PinnedHeight = 100 }, new() { Id = "b", Name = "B", PinnedWidth = 500, PinnedHeight = 200 },
+            new() { Id = "n", Name = "N", Kind = SectionKind.Board, PinnedWidth = 700, PinnedHeight = 400 }, new() { Id = "c", Name = "C", DockId = "c", PinnedWidth = 90, PinnedHeight = 640 }]);
+        Layout.Ensure(s);
+        Assert.Equal((500.0, 200.0), (s.Docks[0].Long, s.Docks[0].Deep));
+        // Against a side of the screen the long way is down.
+        Assert.Equal((640.0, 90.0), (s.Docks[1].Long, s.Docks[1].Deep));
+        Assert.Equal((null, null, 700.0), (s.Sections[0].PinnedWidth, s.Sections[1].PinnedWidth, s.Sections[2].PinnedWidth));
+        // What was chosen since then is not touched.
+        Layout.Resize(s.Docks[0], 250, 80);
+        Layout.Ensure(s);
+        Assert.Equal(250, s.Docks[0].Long);
+    }
 }

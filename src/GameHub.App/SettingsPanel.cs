@@ -29,21 +29,12 @@ public sealed class SettingsPanel : SidePanel
         var accounts = SteamAccounts.List();
         if (accounts.Count > 1)
         {
-            Label(L.T("Cuenta de Steam para el tiempo jugado"));
-            var combo = new ComboBox { Height = 38, FontSize = 15, VerticalContentAlignment = VerticalAlignment.Center };
-            combo.Items.Add(new ComboBoxItem { Content = L.T("La última que se usó") });
-            foreach (var a in accounts) combo.Items.Add(new ComboBoxItem { Content = a.Name, Tag = a.Id });
-            combo.SelectedIndex = Math.Max(0, combo.Items.Cast<ComboBoxItem>().ToList().FindIndex(i => (string?)i.Tag == s.SteamAccount));
-            combo.SelectionChanged += (_, _) =>
-            {
-                hub.ChangeSettings(x => x.SteamAccount = (string?)((ComboBoxItem)combo.SelectedItem).Tag);
-                _ = hub.RescanAsync();
-            };
-            Children.Add(combo);
+            Choices(L.T("Cuenta de Steam para el tiempo jugado"), s.SteamAccount, id => { hub.ChangeSettings(x => x.SteamAccount = id); _ = hub.RescanAsync(); },
+                [(L.T("La última que se usó"), null), .. accounts.Select(a => (a.Name, (string?)a.Id))]);
         }
 
         Label(L.T("Carpeta de juegos"));
-        var folder = new TextBlock { Text = hub.GamesFolder, FontSize = 15, TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["Ink"], Margin = new Thickness(0, 0, 0, 10) };
+        var folder = new TextBlock { Text = hub.GamesFolder, FontFamily = Widgets.Sans, FontSize = 15, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) }.Paint(TextBlock.ForegroundProperty, "GlassInk");
         Children.Add(folder);
         Add(Button(L.T("Cambiar carpeta"), () =>
         {
@@ -91,7 +82,7 @@ public sealed class SettingsPanel : SidePanel
         Label(L.T("Al completar imágenes se envía el nombre de esos juegos a las tiendas de Steam y Microsoft."));
         if (!Desk.LibraryKeyWorks) Label(L.T("Otro programa ya usa Ctrl+Alt+G, así que el atajo no está disponible."));
         Add(Button(L.T("Abrir carpeta de datos"), hub.OpenDataFolder));
-        Add(Button(L.T("Cerrar Desktop Game Hub"), Application.Current.Shutdown));
+        Add(Button(L.T("Cerrar Desklean"), Application.Current.Shutdown));
     }
 
     private void Add(Button button)

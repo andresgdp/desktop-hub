@@ -10,7 +10,7 @@ internal static class Native
         WM_DISPLAYCHANGE = 0x007E, WM_SETTINGCHANGE = 0x001A, WM_MOUSEHWHEEL = 0x020E;
     public const int MA_NOACTIVATE = 3;
     public const int GWL_EXSTYLE = -20, GWLP_HWNDPARENT = -8;
-    public const long WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
+    public const long WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TRANSPARENT = 0x20;
     public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10;
     public const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_NOREPEAT = 0x4000;
     public static readonly nint HWND_BOTTOM = 1, HWND_TOPMOST = -1;
@@ -59,6 +59,34 @@ internal static class Native
         return Math.Clamp(rate, 60, 240);
     }
 
+    [DllImport("gdi32.dll")] private static extern uint GetPixel(nint dc, int x, int y);
+
+    /// <summary>What the screen shows under the pointer.</summary>
+    public static System.Windows.Media.Color ColorAtCursor()
+    {
+        if (!GetCursorPos(out var at)) return default;
+        var dc = GetDC(0);
+        var c = GetPixel(dc, at.X, at.Y);
+        ReleaseDC(0, dc);
+        return System.Windows.Media.Color.FromRgb((byte)c, (byte)(c >> 8), (byte)(c >> 16));
+    }
+
+    /// <summary>True when another program fills the main screen, as a game or a film does.</summary>
+    public static bool FullScreen()
+    {
+        const long caption = 0xC00000;
+        var window = GetForegroundWindow();
+        if (window == 0 || !GetWindowRect(window, out var r) || r.Left > 0 || r.Top > 0 || r.Right < GetSystemMetrics(0) || r.Bottom < GetSystemMetrics(1)) return false;
+        GetWindowThreadProcessId(window, out var process);
+        if (process == Environment.ProcessId || (GetWindowLongPtr(window, -16) & caption) == caption) return false;
+        var name = new StringBuilder(64);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString() is not ("Progman" or "WorkerW");
+    }
+
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder name, int size);
+
     private struct Point2 { public int X, Y; }
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point2 point);
@@ -67,6 +95,8 @@ internal static class Native
 
     /// <summary>The pointer in pixels of the screen, also during a drag, when WPF does not follow it.</summary>
     public static Point Cursor() => GetCursorPos(out var at) ? new Point(at.X, at.Y) : new Point(double.NegativeInfinity, 0);
+
+    public static bool EscapePressed() => (GetAsyncKeyState(0x1B) & 0x8000) != 0;
 
     /// <summary>True when a mouse button is, or has just been, pressed over a window of another program.</summary>
     public static bool PressedElsewhere()

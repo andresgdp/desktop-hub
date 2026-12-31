@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using GameHub.Core;
 
 namespace GameHub.App;
@@ -16,8 +17,8 @@ public sealed class BoardPage : BarPage
 {
     private enum Tool { Move, Pen, Eraser }
 
-    private const double Wide = 820, Bar_ = 51, Low = 440 - Bar_, CardLeast = 150, CardMost = 460;
-    private static readonly (string Hex, string Name)[] Papers = [("#2C313B", "Gris"), ("#2B3A55", "Azul"), ("#1F4D46", "Verde"), ("#6B2E3C", "Vino"), ("#5A4A7D", "Violeta"), ("#6A5426", "Ocre")];
+    private const double Wide = 820, Bar_ = 51, Low = 440 - Bar_, CardLeast = BoardFit.Least, CardMost = BoardFit.Most;
+    private static readonly (string Hex, string Name)[] Papers = [("#2C313B", "Del cristal"), ("#2B3A55", "Azul"), ("#1F4D46", "Verde"), ("#6B2E3C", "Vino"), ("#5A4A7D", "Violeta"), ("#6A5426", "Ocre")];
     private static readonly (string Hex, string Name)[] Inks = [("#FFFFFF", "Blanco"), ("#F2D16B", "Amarillo"), ("#F08A7B", "Coral"), ("#8FD3A8", "Verde"), ("#8DB8F5", "Azul")];
     // Kept while the hub is open, so the board comes back as it was left.
     private static Tool _tool;
@@ -34,6 +35,11 @@ public sealed class BoardPage : BarPage
     private readonly TextBlock _empty;
     private readonly List<(Action Back, Action Forth)> _undo = [], _redo = [];
     private bool _undoing;
+    // Written but not yet placed by hand: these may still be moved and widened to fit among the others.
+    private readonly HashSet<BoardCard> _loose = [];
+    // Shows what a card is in line with while it is moved.
+    private readonly Border _lineX = new() { Width = 1, IsHitTestVisible = false, Visibility = Visibility.Hidden, HorizontalAlignment = HorizontalAlignment.Left, Opacity = 0.7 };
+    private readonly Border _lineY = new() { Height = 1, IsHitTestVisible = false, Visibility = Visibility.Hidden, VerticalAlignment = VerticalAlignment.Top, Opacity = 0.7 };
     // Width of the sheet: that of the page, or more when something lies further to the right.
     private double _wide, _low = Low;
 
@@ -50,7 +56,9 @@ public sealed class BoardPage : BarPage
 
         _empty = Ui.Words(L.T("Guarda una nota o una clave, o dibuja lo que quieras."), 15, "GlassSoft");
         (_empty.HorizontalAlignment, _empty.VerticalAlignment, _empty.IsHitTestVisible) = (HorizontalAlignment.Center, VerticalAlignment.Center, false);
-        _surface = new Grid { HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = true, Background = Brushes.Transparent, Children = { _empty, _cards, _drawing } };
+        _surface = new Grid { HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = true, Background = Brushes.Transparent, Children = { _empty, _cards, _lineX, _lineY, _drawing } };
+        _lineX.Paint(BackgroundProperty, "GlassInk");
+        _lineY.Paint(BackgroundProperty, "GlassInk");
         _view = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _surface, Focusable = false };
         // The scroll bar lies over the sheet instead of making it narrower.
         _view.Style = Ui.Look("OverScroll");
@@ -151,6 +159,21 @@ public sealed class BoardPage : BarPage
         catch (FormatException) { return Of(Papers[0].Hex); }
     }
 
+    /// <summary>
+    /// What a card is made of: the glass of the bar, a little lighter than the sheet, or a colour of its own.
+    /// Barely see-through, or the letters of a card under it would show.
+    /// </summary>
+    private SolidColorBrush Paper(string hex)
+    {
+        var c = hex.Length == 0 || hex == Papers[0].Hex ? Images.Mix(Deep, Colors.White, 0.13) : Of(hex);
+        return Ui.Brush(Color.FromArgb(0xE2, c.R, c.G, c.B));
+    }
+
+    protected override void Worn()
+    {
+        foreach (var made in _cards.Children.OfType<Border>()) made.Background = Paper(((BoardCard)made.Tag).Color);
+    }
+
     private static Button Dot(string hex, string name, bool chosen, Action click)
     {
         var dot = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = Ui.Brush(Of(hex)) };
@@ -211,7 +234,7 @@ public sealed class BoardPage : BarPage
     {
         (card.X, card.Y, card.Width, card.Color) = look;
         if (Made(card) is not { } box) return;
-        (box.Width, box.Background) = (card.Width, Ui.Brush(Of(card.Color)));
+        (box.Width, box.Background) = (card.Width, Paper(card.Color));
         Canvas.SetLeft(box, card.X);
         Canvas.SetTop(box, card.Y);
         // It may have been moved when the sheet was wider.
@@ -280,15 +303,12 @@ public sealed class BoardPage : BarPage
     private void AddCard(CardKind kind)
     {
         Use(Tool.Move);
-        // Beside what is already in view, not on top of it.
-        var top = _view.VerticalOffset + 18;
-        double x = 18, y = top;
-        for (var i = 0; i < 40; i++)
-        {
-            (x, y) = (18 + i % 3 * 226, top + i / 3 * 60);
-            if (!_data.Cards.Any(c => Math.Abs(c.X - x) < 200 && Math.Abs(c.Y - y) < 60)) break;
-        }
-        var card = new BoardCard { Id = Guid.NewGuid().ToString("N"), Kind = kind, X = x, Y = y, Color = Papers[kind == CardKind.Key ? 1 : 0].Hex };
+        // In the first hole in view where it fits, as wide as the hole; with none left, below everything.
+        var tall = kind == CardKind.Key ? 128 : 96.0;
+        var others = Others(null);
+        var spot = BoardFit.Fit(others, InView, _ => tall, 0, 0) ?? BoardFit.Fit(others, InView with { Height = 100_000 }, _ => tall, 0, 0) ?? new Area(BoardFit.Side, BoardFit.Side, BoardFit.Usual, tall);
+        var card = new BoardCard { Id = Guid.NewGuid().ToString("N"), Kind = kind, X = spot.X, Y = spot.Y, Width = spot.Width, Color = Papers[0].Hex };
+        _loose.Add(card);
         _data.Cards.Add(card);
         var made = Card(card, fresh: true);
         _cards.Children.Add(made);
@@ -296,7 +316,61 @@ public sealed class BoardPage : BarPage
         Remember(() => TakeOff(card), () => PutBack(card, _data.Cards.Count));
         Changed();
         Bar.Describe();
+        if (spot.Bottom > InView.Bottom) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => _view.ScrollToVerticalOffset(spot.Y - BoardFit.Side));
         if (made.Resources["First"] is TextBox first) Write(first);
+    }
+
+    // ---- Tidying ----
+
+    /// <summary>The part of the board that can be seen, without its margins.</summary>
+    private Area InView => new(BoardFit.Side, _view.VerticalOffset + BoardFit.Side, _wide - 2 * BoardFit.Side, Math.Max(100, _low - 2 * BoardFit.Side));
+
+    private List<Area> Others(BoardCard? card) => _cards.Children.OfType<Border>().Where(b => b.Tag != card).Select(b => { var c = (BoardCard)b.Tag; return new Area(c.X, c.Y, c.Width, Tall(b)); }).ToList();
+
+    private static double Tall(Border box)
+    {
+        if (box.ActualHeight > 0) return box.ActualHeight;
+        box.Measure(new Size(box.Width, double.PositiveInfinity));
+        return box.DesiredSize.Height;
+    }
+
+    /// <summary>
+    /// Gives a card the place and width with which what it says fits among the others. It does nothing when it already
+    /// fits, or when there is no hole for it.
+    /// </summary>
+    /// <param name="here">Only in the hole it is in, without taking it elsewhere.</param>
+    private void Settle(BoardCard card, Border box, bool here)
+    {
+        var others = Others(card);
+        var now = new Area(card.X, card.Y, card.Width, Tall(box));
+        if (!others.Any(o => o.Touches(now)) && (here || now.Bottom <= InView.Bottom + BoardFit.Gap || now.Height > InView.Height)) return;
+        var known = new Dictionary<double, double>();
+        double At(double width)
+        {
+            if (known.TryGetValue(width, out var tall)) return tall;
+            box.Width = width;
+            box.Measure(new Size(width, double.PositiveInfinity));
+            return known[width] = box.DesiredSize.Height;
+        }
+        // By its middle when it was dropped on a hole narrower than itself.
+        var place = here ? BoardFit.Fit(others, InView, At, card.X, card.Y, holding: true) ?? BoardFit.Fit(others, InView, At, card.X + card.Width / 2, card.Y + 15, holding: true) : BoardFit.Fit(others, InView, At, card.X, card.Y);
+        box.Width = card.Width;
+        if (place is not { } to) return;
+        var from = new Point(card.X, card.Y);
+        (card.X, card.Y, card.Width) = (to.X, to.Y, to.Width);
+        box.Width = card.Width;
+        Canvas.SetLeft(box, card.X);
+        Canvas.SetTop(box, card.Y);
+        if (!Hub.Settings.Animations) return;
+        foreach (var (side, start, end) in new[] { (Canvas.LeftProperty, from.X, card.X), (Canvas.TopProperty, from.Y, card.Y) })
+            box.BeginAnimation(side, new System.Windows.Media.Animation.DoubleAnimation(start, end, TimeSpan.FromMilliseconds(260)) { EasingFunction = Ui.Ease, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+    }
+
+    private void Guide(double? x, double? y)
+    {
+        (_lineX.Visibility, _lineY.Visibility) = (x is null ? Visibility.Hidden : Visibility.Visible, y is null ? Visibility.Hidden : Visibility.Visible);
+        if (x is { } left) _lineX.Margin = new Thickness(left, 0, 0, 0);
+        if (y is { } top) _lineY.Margin = new Thickness(0, top, 0, 0);
     }
 
     private void TakeOff(BoardCard card)
@@ -332,7 +406,7 @@ public sealed class BoardPage : BarPage
     {
         card.X = Math.Clamp(card.X, 0, _wide - CardLeast);
         card.Width = Math.Clamp(card.Width, CardLeast, Math.Min(CardMost, _wide - card.X));
-        var box = new Border { Tag = card, Width = card.Width, CornerRadius = new CornerRadius(14), Background = Ui.Brush(Of(card.Color.Length > 0 ? card.Color : Papers[0].Hex)), BorderThickness = new Thickness(1) };
+        var box = new Border { Tag = card, Width = card.Width, CornerRadius = new CornerRadius(14), Background = Paper(card.Color), BorderThickness = new Thickness(1) };
         box.Paint(BorderBrushProperty, "GlassFill");
         Canvas.SetLeft(box, card.X);
         Canvas.SetTop(box, card.Y);
@@ -342,7 +416,7 @@ public sealed class BoardPage : BarPage
         color = Ui.IconPress(Ui.MoreIcon, L.T("Color de la tarjeta"), () =>
         {
             var menu = Ui.Menu();
-            foreach (var (hex, name) in Papers) menu.Item(name, () => { var before = (card.X, card.Y, card.Width, card.Color); card.Color = hex; box.Background = Ui.Brush(Of(hex)); RememberLook(card, before); Changed(); }, ticked: card.Color == hex);
+            foreach (var (hex, name) in Papers) menu.Item(name, () => { var before = (card.X, card.Y, card.Width, card.Color); card.Color = hex; box.Background = Paper(hex); RememberLook(card, before); Changed(); }, ticked: card.Color == hex);
             Bar.Pop(menu, color);
         }, 28, 17);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Opacity = 0, Children = { color, close } };
@@ -355,6 +429,7 @@ public sealed class BoardPage : BarPage
         var corner = new Thumb { Width = 14, Cursor = Cursors.SizeWE, Opacity = 0, HorizontalAlignment = HorizontalAlignment.Right, Focusable = false, Margin = new Thickness(0, 30, -4, 0) };
         corner.DragDelta += (_, e) => box.Width = card.Width = Math.Clamp(card.Width + e.HorizontalChange, CardLeast, Math.Min(CardMost, _wide - card.X));
         var start = (card.X, card.Y, card.Width, card.Color);
+        corner.DragStarted += (_, _) => _loose.Remove(card);
         corner.DragStarted += (_, _) => start = (card.X, card.Y, card.Width, card.Color);
         corner.DragCompleted += (_, _) => { RememberLook(card, start); Changed(); };
         box.Child = new Grid { Children = { new DockPanel { Children = { handle, body } }, corner } };
@@ -363,14 +438,29 @@ public sealed class BoardPage : BarPage
         box.MouseEnter += (_, _) => Light();
         box.MouseLeave += (_, _) => Light();
         box.IsKeyboardFocusWithinChanged += (_, _) => Light();
-        box.SizeChanged += (_, _) => Fit();
+        box.SizeChanged += (_, e) =>
+        {
+            Fit();
+            // It gets wider as it is written, instead of growing over the card below.
+            if (e.HeightChanged && _loose.Contains(card) && !_undoing) Settle(card, box, here: true);
+        };
+        box.IsKeyboardFocusWithinChanged += (_, _) =>
+        {
+            if (box.IsKeyboardFocusWithin || !_loose.Contains(card)) return;
+            var before = (card.X, card.Y, card.Width, card.Color);
+            Settle(card, box, here: false);
+            RememberLook(card, before);
+            Changed();
+        };
 
         Point? from = null;
+        List<Area> near = [];
         handle.MouseLeftButtonDown += (_, e) =>
         {
             var at = e.GetPosition(_surface);
             from = new Point(at.X - card.X, at.Y - card.Y);
             start = (card.X, card.Y, card.Width, card.Color);
+            near = Others(card);
             handle.CaptureMouse();
             _data.Cards.Remove(card);
             _data.Cards.Add(card);
@@ -380,13 +470,17 @@ public sealed class BoardPage : BarPage
         {
             if (from is not { } hold) return;
             var at = e.GetPosition(_surface);
-            card.X = Math.Clamp(at.X - hold.X, 0, _wide - card.Width);
-            card.Y = Math.Max(0, at.Y - hold.Y);
+            _loose.Remove(card);
+            var wanted = new Area(Math.Clamp(at.X - hold.X, 0, _wide - card.Width), Math.Max(0, at.Y - hold.Y), card.Width, Tall(box));
+            // With Alt, exactly where the hand says.
+            var (x, y, lineX, lineY) = Keyboard.Modifiers == ModifierKeys.Alt ? (wanted.X, wanted.Y, null, null) : BoardFit.Snap(wanted, near, _wide);
+            (card.X, card.Y) = (Math.Clamp(x, 0, _wide - card.Width), Math.Max(0, y));
+            Guide(lineX, lineY);
             Canvas.SetLeft(box, card.X);
             Canvas.SetTop(box, card.Y);
         };
         handle.MouseLeftButtonUp += (_, _) => handle.ReleaseMouseCapture();
-        handle.LostMouseCapture += (_, _) => { if (from is null) return; from = null; RememberLook(card, start); Changed(); };
+        handle.LostMouseCapture += (_, _) => { if (from is null) return; from = null; Guide(null, null); if (Keyboard.Modifiers != ModifierKeys.Alt && (start.X, start.Y) != (card.X, card.Y)) Settle(card, box, here: true); RememberLook(card, start); Changed(); };
         return box;
     }
 

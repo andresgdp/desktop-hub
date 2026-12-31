@@ -19,8 +19,31 @@ public static class Layout
             if (!s.Sections.Any(x => x.Kind == SectionKind.Games)) s.Sections.Add(Games());
             s.SettledLayout = true;
         }
+        // From before the distance was shared: the one most bars have.
+        if (s.SameGap && s.Docks.Count > 1) Space(s, s.Docks.GroupBy(d => d.Gap).MaxBy(g => g.Count())!.Key);
+        OneSize(s);
         Tidy(s);
     }
+
+    /// <summary>From before a bar had one size: takes the one given to a tab of it while it was pinned.</summary>
+    private static void OneSize(HubSettings s)
+    {
+        foreach (var dock in s.Docks)
+        {
+            var sized = s.Sections.Where(x => x.DockId == dock.Id && x.Kind is (SectionKind.Games or SectionKind.Items) && x.PinnedWidth is not null && x.PinnedHeight is not null).ToList();
+            if (sized.Count == 0) continue;
+            var from = sized.Find(x => x.Id == dock.Pinned) ?? sized[0];
+            if (dock.Long is null) Resize(dock, from.PinnedWidth!.Value, from.PinnedHeight!.Value);
+            sized.ForEach(x => x.PinnedWidth = x.PinnedHeight = null);
+        }
+    }
+
+    /// <summary>Gives a bar that room for its things, as seen on the screen.</summary>
+    public static void Resize(DockConfig dock, double width, double height) =>
+        (dock.Long, dock.Deep) = dock.Edge is DockEdge.Left or DockEdge.Right ? (height, width) : (width, height);
+
+    /// <summary>Puts every bar at the same distance from the edge.</summary>
+    public static void Space(HubSettings s, double gap) => s.Docks.ForEach(d => d.Gap = gap);
 
     public static HubSection AddSection(HubSettings s, string name, string dockId = Main, SectionKind kind = SectionKind.Items)
     {
@@ -56,7 +79,7 @@ public static class Layout
             var from = s.Docks.FirstOrDefault(d => d.Id == section.DockId)
                 ?? s.Docks.FirstOrDefault(d => d.Id == Main)
                 ?? new DockConfig { Id = Main };
-            var (edge, align) = Spots.FirstOrDefault(p => !s.Docks.Any(d => d.Edge == p.Edge && d.Align == p.Align), Spots[0]);
+            var (edge, align) = Spots.FirstOrDefault(p => !s.Docks.Any(d => d.X is null && d.Edge == p.Edge && d.Align == p.Align), Spots[0]);
             dock = new DockConfig
             {
                 Id = sectionId, Edge = edge, Align = align,
@@ -69,11 +92,54 @@ public static class Layout
         return dock;
     }
 
-    public static void Join(HubSettings s, string sectionId)
+    public static void Join(HubSettings s, string sectionId) => Join(s, sectionId, Main);
+
+    /// <summary>Puts a section in a bar that is already there.</summary>
+    public static void Join(HubSettings s, string sectionId, string dockId)
     {
-        if (Find(s, sectionId) is not { } section) return;
-        section.DockId = Main;
+        if (Find(s, sectionId) is not { } section || !s.Docks.Any(d => d.Id == dockId)) return;
+        section.DockId = dockId;
         Tidy(s);
+    }
+
+    /// <summary>One of the twelve places at the edges of the screen.</summary>
+    public static void Settle(DockConfig dock, DockEdge edge, int align) => (dock.Edge, dock.Align, dock.X, dock.Y) = (edge, align, null, null);
+
+    /// <summary>Any other place: see <see cref="DockConfig.X"/>. It opens towards the side with more room.</summary>
+    public static void Leave(DockConfig dock, DockEdge edge, double x, double y) =>
+        (dock.Edge, dock.Align, dock.X, dock.Y) = (edge, 1, Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1));
+
+    /// <summary>Along one side of the screen: where the middle of something of that size goes, and in which of its three places.</summary>
+    /// <param name="reach">How near a place has to be to attract it.</param>
+    /// <returns>Place: 0 at the beginning, 1 in the middle, 2 at the end, null in none.</returns>
+    public static (double At, int? Place) Snap(double at, double size, double from, double to, double gap, double reach)
+    {
+        double first = from + gap + size / 2, last = to - gap - size / 2, middle = (from + to) / 2;
+        if (last < first) return (middle, 1);
+        at = Math.Clamp(at, first, last);
+        if (Math.Abs(at - middle) < reach) return (middle, 1);
+        return at - first < reach ? (first, 0) : last - at < reach ? (last, 2) : (at, null);
+    }
+
+    /// <summary>
+    /// Leaves a bar where it was let go, given the places of <see cref="Snap"/> and its sides as fractions of the work
+    /// area. By a side of the screen it takes the shape that suits that side; elsewhere it keeps the one it has.
+    /// </summary>
+    public static void Drop(DockConfig dock, int? column, int? row, double left, double top, double right, double bottom)
+    {
+        var upright = dock.Edge is DockEdge.Left or DockEdge.Right;
+        if (column is { } c && row is { } r && (c, r) != (1, 1))
+        {
+            if (r != 1 && (c == 1 || !upright)) Settle(dock, r == 0 ? DockEdge.Top : DockEdge.Bottom, c);
+            else Settle(dock, c == 0 ? DockEdge.Left : DockEdge.Right, r);
+            return;
+        }
+        if (column is 0 or 2) upright = true;
+        else if (row is 0 or 2) upright = false;
+        double x = (left + right) / 2, y = (top + bottom) / 2;
+        // Against a margin, the very end is kept: the bar never goes past its margin, even if that changes later.
+        if (upright) Leave(dock, x < 0.5 ? DockEdge.Left : DockEdge.Right, column == 0 ? 0 : column == 2 ? 1 : x < 0.5 ? left : right, row == 1 ? 0.5 : y);
+        else Leave(dock, y < 0.5 ? DockEdge.Top : DockEdge.Bottom, column == 1 ? 0.5 : x, row == 0 ? 0 : row == 2 ? 1 : y < 0.5 ? top : bottom);
     }
 
     /// <summary>Returns how many paths were added. Adding a hidden item brings it back.</summary>
@@ -154,7 +220,7 @@ public static class Layout
     }
 
     // The names that the hub itself gives to tabs.
-    private static readonly string[] Given = ["Juegos", "Programas", "Tablero", "Tareas", "Documentos", "Descargas", "Escritorio", "Imágenes", "Música", "Vídeos"];
+    private static readonly string[] Given = ["Juegos", "Programas", "Tablero", "Tareas", "Documentos", "Descargas", "Escritorio", "Imágenes", "Música", "Vídeos", "Capturas", "Proyecto"];
 
     /// <summary>Puts in the language in use the tabs that still have a name given by the hub. Those named by the user stay.</summary>
     public static void Translate(HubSettings s)

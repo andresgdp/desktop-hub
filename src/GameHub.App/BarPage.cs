@@ -8,20 +8,20 @@ using GameHub.Core;
 namespace GameHub.App;
 
 /// <summary>
-/// A tab whose tray holds something to write on instead of tiles: a board or a list of tasks. It lies on a slate
-/// that is always dark, so that what was drawn or written reads the same over any wallpaper.
+/// A tab whose tray holds something to write on instead of tiles: a board or a list of tasks. It lies on a sheet of
+/// the same glass as its bar, only deeper, so that white letters and ink read well over any wallpaper.
 /// </summary>
 public abstract class BarPage : Border
 {
-    /// <summary>Colour of the slate, and the one the first pen uses.</summary>
-    protected static readonly Color Slate = Color.FromArgb(0xC4, 0x12, 0x14, 0x19);
+    /// <summary>The colour of the glass, as deep as white letters need.</summary>
+    protected Color Deep { get; private set; } = Color.FromRgb(0x12, 0x14, 0x19);
 
     protected BarPage(DockWindow bar, Hub hub, HubSection section)
     {
         (Bar, Hub, SectionId) = (bar, hub, section.Id);
         Ui.Tone(Resources, light: false);
         Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Ui.Look("ThinScroll");
-        (CornerRadius, Background) = (new CornerRadius(18), Ui.Brush(Slate));
+        (CornerRadius, Background) = (new CornerRadius(18), Ui.Brush(Color.FromArgb(0xC4, Deep.R, Deep.G, Deep.B)));
         // The menu of the bar is not wanted over something one is writing.
         MouseRightButtonUp += (_, e) => e.Handled = true;
         PreviewMouseLeftButtonDown += (_, e) => { if (BoxAt(e.OriginalSource) is not null) Bar.Listen(); };
@@ -38,6 +38,17 @@ public abstract class BarPage : Border
             Bar.Pop(menu, box);
         };
     }
+
+    /// <summary>Takes the colour of the glass. The brighter the pane, the more of it the sheet needs to stay readable.</summary>
+    public void Wear(Color glass, double light)
+    {
+        var part = Math.Min(1, 62.0 / Math.Max((byte)1, Math.Max(glass.R, Math.Max(glass.G, glass.B))));
+        Deep = Color.FromRgb((byte)(glass.R * part), (byte)(glass.G * part), (byte)(glass.B * part));
+        Background = Ui.Brush(Color.FromArgb((byte)(255 * Legible.Sheet(light, Math.Max(Deep.R, Math.Max(Deep.G, Deep.B)) / 255.0)), Deep.R, Deep.G, Deep.B));
+        Worn();
+    }
+
+    protected virtual void Worn() { }
 
     protected DockWindow Bar { get; }
     protected Hub Hub { get; }

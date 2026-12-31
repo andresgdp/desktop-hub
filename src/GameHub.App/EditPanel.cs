@@ -42,7 +42,7 @@ public abstract class SidePanel : StackPanel
             var dialog = new OpenFileDialog { Filter = filter };
             if (ShowDialog(dialog)) box.Text = dialog.FileName;
         });
-        browse.Height = 40;
+        browse.Height = 42;
         browse.Margin = new Thickness(8, 0, 0, 0);
         AutomationProperties.SetName(browse, L.F($"Elegir: {label}"));
         DockPanel.SetDock(browse, Dock.Right);
@@ -59,7 +59,7 @@ public abstract class SidePanel : StackPanel
 
     protected CheckBox Check(string text, bool value, Action<bool>? changed = null)
     {
-        var box = new CheckBox { Content = text, IsChecked = value };
+        var box = new CheckBox { Content = text, IsChecked = value, Style = Look("Switch") };
         if (changed is not null) box.Click += (_, _) => changed(box.IsChecked == true);
         Children.Add(box);
         return box;
@@ -138,15 +138,15 @@ public sealed class EditPanel : SidePanel
         }
 
         _status = Label("");
-        _status.Foreground = (System.Windows.Media.Brush)Application.Current.Resources["Ink"];
+        _status.Paint(TextBlock.ForegroundProperty, "GlassInk");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Assertive);
         var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         var save = Button(game is null ? L.T("Añadir juego") : L.T("Guardar cambios"), Commit, "PlayButton");
-        save.Height = 48;
-        save.FontSize = 17;
+        save.Height = 44;
+        save.FontSize = 15.5;
         actions.Children.Add(save);
         var cancel = Button(L.T("Cancelar"), stage.CloseDrawer);
-        cancel.Height = 48;
+        cancel.Height = 44;
         cancel.Margin = new Thickness(10, 0, 0, 0);
         actions.Children.Add(cancel);
         Children.Add(actions);

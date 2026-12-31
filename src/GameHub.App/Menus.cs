@@ -154,7 +154,7 @@ public static class Menus
         menu.Item(L.T("Añadir el acceso a una carpeta…"), () => { if (PickFolder(FolderOf(section)) is { } folder) Receive(desk, section, [folder]); });
         menu.Item(section.Folders.Count > 0 ? L.T("Mostrar aquí también otra carpeta…") : L.T("Mostrar aquí lo que hay en una carpeta…"), () =>
         {
-            if (PickFolder(FolderOf(section)) is { } folder) desk.Hub.EditLayout(_ => { if (!section.Folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) section.Folders.Add(folder); });
+            if (PickFolder(FolderOf(section)) is { } folder) desk.Hub.EditLayout(_ => { if (!section.Folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) { section.Folders.Add(folder); section.ShowFolders = true; } });
         });
     }
 

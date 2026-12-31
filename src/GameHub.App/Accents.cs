@@ -14,10 +14,7 @@ public static class Accents
 
     public static void Paint(ResourceDictionary resources, Color accent)
     {
-        var ink = Color.FromRgb(0x10, 0x14, 0x1E);
         resources["Accent"] = Frozen(accent);
-        resources["OnAccent"] = Frozen(Images.Luminance(accent) > 0.22 ? Images.Mix(ink, accent, 0.06) : Colors.White);
-        resources["Base"] = Frozen(Images.Mix(ink, accent, 0.07));
     }
 
     private static SolidColorBrush Frozen(Color c)

@@ -33,7 +33,7 @@ internal sealed class GlassEffect : ShaderEffect
 
     private static PixelShader Load()
     {
-        var shader = new PixelShader { UriSource = new Uri("pack://application:,,,/DesktopGameHub;component/Glass.ps") };
+        var shader = new PixelShader { UriSource = new Uri("pack://application:,,,/Desklean;component/Glass.ps") };
         shader.Freeze();
         return shader;
     }
@@ -76,6 +76,15 @@ public sealed class Glass : FrameworkElement
     protected override Visual GetVisualChild(int index) => _pane;
     protected override Size MeasureOverride(Size s) { _pane.Measure(s); return default; }
     protected override Size ArrangeOverride(Size s) { _pane.Arrange(new Rect(s)); _size = s; Draw(); return s; }
+
+    /// <summary>What lies behind has moved on; everything else stays.</summary>
+    public void Follow(BitmapSource wall)
+    {
+        var brush = new ImageBrush(wall) { Stretch = Stretch.Fill };
+        RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.Linear);
+        brush.Freeze();
+        _effect.SetValue(GlassEffect.WallProperty, brush);
+    }
 
     public void Dress(BitmapSource? wall, Point light, Color lightColor, Color tint, GlassConfig look)
     {

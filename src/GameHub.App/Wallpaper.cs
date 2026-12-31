@@ -92,9 +92,10 @@ public sealed class WallShot
     }
 
     /// <summary>The crop behind the window, blurred. A strong blur works on a smaller copy: nobody can tell.</summary>
-    public BitmapSource Blurred(double radius)
+    /// <param name="least">Shrinks it at least so many times.</param>
+    public BitmapSource Blurred(double radius, int least = 1)
     {
-        var shrink = radius >= 12 ? 4 : radius >= 5 ? 2 : 1;
+        var shrink = Math.Max(least, radius >= 12 ? 4 : radius >= 5 ? 2 : 1);
         int w = Math.Max(1, _width / shrink), h = Math.Max(1, _height / shrink);
         var data = shrink == 1 ? (byte[])_crop.Clone() : Shrink(_crop, _width, w, h, shrink);
         var r = (int)Math.Round(radius / shrink * 0.6);
@@ -145,6 +146,47 @@ public sealed class WallShot
                 }
             }
         });
+}
+
+/// <summary>The whole wallpaper at hand, for a pane of glass that moves over it.</summary>
+public sealed class WallSheet
+{
+    private readonly byte[] _pixels;
+    private readonly int _width, _height;
+    private readonly double _scale;
+
+    private WallSheet(BitmapSource image, int screen)
+    {
+        (_width, _height, _scale) = (image.PixelWidth, image.PixelHeight, (double)image.PixelWidth / screen);
+        _pixels = new byte[_width * _height * 4];
+        image.CopyPixels(_pixels, _width * 4, 0);
+    }
+
+    /// <param name="engine">Window of the animated wallpaper; 0 takes a softened still instead.</param>
+    public static Task<WallSheet?> TakeAsync(nint engine, double blur) => Task.Run(() =>
+    {
+        var screen = Wallpaper.Screen();
+        var image = engine != 0 ? Wallpaper.Follow(engine, [screen])?[0] : Wallpaper.Take(screen).Blurred(Math.Max(2, blur), 2);
+        return image is null ? null : new WallSheet(image, screen.Width);
+    });
+
+    /// <summary>What lies behind an area of the screen, in its pixels. Past the ends of the screen, the last pixel goes on.</summary>
+    public BitmapSource Behind(Int32Rect area)
+    {
+        int w = Math.Max(1, (int)(area.Width * _scale)), h = Math.Max(1, (int)(area.Height * _scale)), left = (int)Math.Round(area.X * _scale), top = (int)Math.Round(area.Y * _scale);
+        var part = new byte[w * h * 4];
+        int from = Math.Clamp(-left, 0, w), to = Math.Clamp(_width - left, from, w);
+        for (var y = 0; y < h; y++)
+        {
+            int row = Math.Clamp(top + y, 0, _height - 1) * _width * 4, line = y * w * 4;
+            if (to > from) Buffer.BlockCopy(_pixels, row + (left + from) * 4, part, line + from * 4, (to - from) * 4);
+            for (var x = 0; x < from; x++) Buffer.BlockCopy(_pixels, row, part, line + x * 4, 4);
+            for (var x = to; x < w; x++) Buffer.BlockCopy(_pixels, row + (_width - 1) * 4, part, line + x * 4, 4);
+        }
+        var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, part, w * 4);
+        image.Freeze();
+        return image;
+    }
 }
 
 /// <summary>Takes stills of the wallpaper, whether Wallpaper Engine draws it or Windows does. Never of the windows above it.</summary>
@@ -245,6 +287,71 @@ public static class Wallpaper
             DeleteDC(dc);
             ReleaseDC(0, screen);
         }
+    }
+
+    private static nint _liveDc, _liveBitmap, _liveBits;
+    private static (int W, int H) _liveSize;
+
+    /// <summary>
+    /// The live picture behind several windows at once, at half size: enough for what the bent edge shows, which is
+    /// never sharp. One picture serves for all of them. Null without an animated wallpaper.
+    /// </summary>
+    public static BitmapSource[]? Follow(nint engine, IReadOnlyList<Int32Rect> areas)
+    {
+        lock (Gate) return Look(engine, areas);
+    }
+
+    public static Int32Rect Screen() => new(0, 0, Math.Max(1, GetSystemMetrics(0)), Math.Max(1, GetSystemMetrics(1)));
+
+    private static readonly object Gate = new();
+
+    private static BitmapSource[]? Look(nint engine, IReadOnlyList<Int32Rect> areas)
+    {
+        int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
+        if (_liveSize != (width, height))
+        {
+            if (_liveDc != 0) { DeleteDC(_liveDc); DeleteObject(_liveBitmap); }
+            var screen = GetDC(0);
+            _liveDc = CreateCompatibleDC(screen);
+            ReleaseDC(0, screen);
+            var info = new BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, Bits = 32 };
+            _liveBitmap = CreateDIBSection(_liveDc, ref info, 0, out _liveBits, 0, 0);
+            SelectObject(_liveDc, _liveBitmap);
+            _liveSize = _liveBitmap == 0 ? default : (width, height);
+        }
+        if (_liveBitmap == 0 || !PrintWindow(engine, _liveDc, 2)) return null;
+        GdiFlush();
+        var line = new byte[width * 4];
+        var result = new BitmapSource[areas.Count];
+        for (var n = 0; n < areas.Count; n++)
+        {
+            var area = areas[n];
+            int w = Math.Max(1, area.Width / 2), h = Math.Max(1, area.Height / 2);
+            var from = new int[w * 2];
+            for (var x = 0; x < from.Length; x++) from[x] = Mirror(area.X + x, width) * 4;
+            var sums = new int[w * 3];
+            var small = new byte[w * h * 4];
+            for (var y = 0; y < h; y++)
+            {
+                Array.Clear(sums);
+                for (var half = 0; half < 2; half++)
+                {
+                    Marshal.Copy(_liveBits + (nint)Mirror(area.Y + 2 * y + half, height) * width * 4, line, 0, line.Length);
+                    for (int x = 0, s = 0; x < from.Length; x += 2, s += 3)
+                    {
+                        int a = from[x], b = from[x + 1];
+                        sums[s] += line[a] + line[b];
+                        sums[s + 1] += line[a + 1] + line[b + 1];
+                        sums[s + 2] += line[a + 2] + line[b + 2];
+                    }
+                }
+                for (int x = 0, s = 0, to = y * w * 4; x < w; x++, s += 3, to += 4)
+                    (small[to], small[to + 1], small[to + 2]) = ((byte)(sums[s] >> 2), (byte)(sums[s + 1] >> 2), (byte)(sums[s + 2] >> 2));
+            }
+            result[n] = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, small, w * 4);
+            result[n].Freeze();
+        }
+        return result;
     }
 
     private static byte[]? FromFile(int width, int height)

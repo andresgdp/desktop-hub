@@ -21,6 +21,10 @@ public sealed class HubSettings
     public List<HubSection> Sections { get; set; } = [];
     public GlassConfig Glass { get; set; } = new();
     public ClockConfig Clock { get; set; } = new();
+    /// <summary>The covers of the games move with weight and grow under the pointer.</summary>
+    public bool Flow { get; set; } = true;
+    /// <summary>All the bars keep the same distance to the edge of the screen.</summary>
+    public bool SameGap { get; set; } = true;
     public WeatherConfig Weather { get; set; } = new();
     public bool OpenOnClick { get; set; }
     /// <summary>Size of the open tray: tiles along the edge and lines of them.</summary>
@@ -101,10 +105,16 @@ public sealed class HubStore(string folder)
     };
 
     /// <summary>Another data folder, to try the hub without touching one's own.</summary>
-    public static string? OwnFolder => Environment.GetEnvironmentVariable("DESKTOPHUB_DATA") is { Length: > 0 } own ? Path.GetFullPath(own) : null;
+    public static string? OwnFolder => Environment.GetEnvironmentVariable("DESKLEAN_DATA") is { Length: > 0 } own ? Path.GetFullPath(own) : null;
 
-    public static string DefaultFolder => OwnFolder ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopGameHub");
+    public static string DefaultFolder => OwnFolder ?? FolderIn(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    /// <summary>Data from before it was called Desklean stays where it is: it holds full paths to its own images.</summary>
+    public static string FolderIn(string root)
+    {
+        var former = Path.Combine(root, "DesktopGameHub");
+        return File.Exists(Path.Combine(former, Main + ".json")) ? former : Path.Combine(root, "Desklean");
+    }
 
     public string Folder { get; } = folder;
     public string ArtworkFolder => Path.Combine(Folder, "artwork");

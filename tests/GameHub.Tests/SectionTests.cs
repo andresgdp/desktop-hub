@@ -16,7 +16,7 @@ public class SectionTests
     };
 
     [Fact]
-    public void Folders_give_listed_types_at_the_top_level()
+    public void Folders_give_everything_at_the_top_level()
     {
         using var box = new Sandbox();
         var docs = box.Folder("Docs");
@@ -34,7 +34,7 @@ public class SectionTests
         var result = SectionScanner.Scan([Section(folders: [docs, docs + @"\"])]);
 
         Assert.Empty(result.Errors);
-        Assert.Equal(["CV Ana 2026", "Mi Editor", "arranque", "tool"], result.Items.Select(i => i.Title).Order(StringComparer.Ordinal));
+        Assert.Equal(["CV Ana 2026", "Mi Editor", "arranque", "raro.xyz", "tool"], result.Items.Select(i => i.Title).Order(StringComparer.Ordinal));
         var cv = Assert.Single(result.Items, i => i.Title == "CV Ana 2026");
         Assert.Equal(("item:" + cv.Path.ToLowerInvariant(), ItemLook.Page, "s"), (cv.Id, cv.Look, cv.SectionId));
         Assert.Null(cv.IconSource);
@@ -65,7 +65,7 @@ public class SectionTests
 
         Assert.Empty(result.Errors);
         var mine = result.Items.Where(i => i.SectionId == "s").ToList();
-        Assert.Equal(["raro", "gone", "Proyecto v2.0", "a"], mine.Select(i => i.Title));
+        Assert.Equal(["raro.xyz", "gone", "Proyecto v2.0", "a"], mine.Select(i => i.Title));
         Assert.All(mine, i => Assert.True(i.AddedByHand));
         Assert.True(mine[1].Missing);
         Assert.True(mine[2].IsFolder);
@@ -185,7 +185,6 @@ public class SectionTests
     {
         using var box = new Sandbox();
         var item = Item("x") with { Path = box.File("virus.xyz") };
-        Assert.NotNull(ItemLauncher.Open(item));
         Assert.NotNull(ItemLauncher.Open(item with { Path = box.At("no.pdf"), AddedByHand = true }));
         Assert.NotNull(ItemLauncher.Open(item with { Path = "https://example.com", AddedByHand = true }));
         Assert.NotNull(ItemLauncher.Open(item with { Path = box.File("m.lnk"), Missing = true }));

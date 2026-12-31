@@ -114,29 +114,31 @@ public sealed class Pulse
 
 public static class Widgets
 {
-    public static readonly FontFamily Sans = new(new Uri("pack://application:,,,/DesktopGameHub;component/"), "./Fonts/#Albert Sans");
-    private static readonly FontFamily Serif = new(new Uri("pack://application:,,,/DesktopGameHub;component/"), "./Fonts/#Instrument Serif");
-    private static readonly FontFamily Dots = new(new Uri("pack://application:,,,/DesktopGameHub;component/"), "./Fonts/#Doto");
+    public static readonly FontFamily Sans = new(new Uri("pack://application:,,,/Desklean;component/"), "./Fonts/#Albert Sans");
+    public static readonly FontFamily Serif = new(new Uri("pack://application:,,,/Desklean;component/"), "./Fonts/#Instrument Serif");
+    private static readonly FontFamily Dots = new(new Uri("pack://application:,,,/Desklean;component/"), "./Fonts/#Doto");
 
-    public static readonly (WidgetKind Kind, string Name)[] All =
+    public static readonly (WidgetKind Kind, string Name, string Sign)[] All =
     [
-        (WidgetKind.Clock, "Hora"), (WidgetKind.Date, "Fecha"), (WidgetKind.Weather, "Clima"), (WidgetKind.Moon, "Luna"),
-        (WidgetKind.Greeting, "Saludo"), (WidgetKind.Music, "Música"), (WidgetKind.Memory, "Memoria"),
+        (WidgetKind.Clock, "Hora", Ui.ClockIcon), (WidgetKind.Date, "Fecha", Ui.DayIcon), (WidgetKind.Weather, "Clima", Ui.CloudIcon), (WidgetKind.Moon, "Luna", Ui.MoonIcon),
+        (WidgetKind.Greeting, "Saludo", Ui.GreetIcon), (WidgetKind.Music, "Música", Signs.All.First(s => s.Id == "musica").Data), (WidgetKind.Memory, "Memoria", Ui.ChipIcon),
     ];
 
     public static readonly (ClockStyle Style, string Name)[] Clocks =
     [
         (ClockStyle.Light, "Fina"), (ClockStyle.Bold, "Firme"), (ClockStyle.Classic, "Clásica"), (ClockStyle.Dots, "Puntos"),
         (ClockStyle.Stacked, "Apilada"), (ClockStyle.Words, "En palabras"), (ClockStyle.Analog, "Agujas"),
+        (ClockStyle.Roman, "Romana"), (ClockStyle.Numerals, "Números romanos"), (ClockStyle.Flip, "Tarjetas"), (ClockStyle.Ring, "Anillo"),
+        (ClockStyle.Orbit, "Órbita"), (ClockStyle.Bauhaus, "Geométrica"), (ClockStyle.Outline, "Contorno"), (ClockStyle.Duo, "Dúo"),
     ];
 
     /// <summary>Null when the widget has nothing to say now, so it takes no room.</summary>
-    public static FrameworkElement? Make(WidgetKind kind, Hub hub, Pulse pulse, Brush ink, Brush soft, double s, bool upright)
+    public static FrameworkElement? Make(WidgetKind kind, Hub hub, Pulse pulse, Brush ink, Brush soft, double s, bool upright, ClockStyle? clock = null)
     {
         var now = DateTime.Now;
         switch (kind)
         {
-            case WidgetKind.Clock: return Clock(hub.Settings.Clock, hub.Settings.Clock.Style, now, ink, soft, s, upright);
+            case WidgetKind.Clock: return Clock(hub.Settings.Clock, clock ?? hub.Settings.Clock.Style, now, ink, soft, s, upright);
             case WidgetKind.Date:
                 return upright
                     ? Column(Label(now.ToString("ddd", L.Culture).TrimEnd('.'), 14 * s, soft), Label(now.Day.ToString(L.Culture), 22 * s, ink))
@@ -165,6 +167,7 @@ public static class Widgets
     {
         var hour = config.TwelveHour ? (t.Hour % 12 == 0 ? 12 : t.Hour % 12).ToString(L.Culture) : t.ToString("HH", L.Culture);
         var minute = t.ToString("mm", L.Culture);
+        if (Faces.Make(style, t, hour, minute, ink, soft, s, upright) is { } drawn) return drawn;
         if (style == ClockStyle.Analog) return Dial(t, ink, soft, 44 * s);
         if (style == ClockStyle.Words)
         {

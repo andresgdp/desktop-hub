@@ -40,6 +40,28 @@ public class NotesTests
     }
 
     [Fact]
+    public void A_daily_task_comes_back_every_day_and_remembers_when_it_was_done()
+    {
+        List<TaskItem> tasks = [];
+        var water = DayTasks.Add(tasks, "Beber agua", Today.AddDays(-5), daily: true)!;
+        DayTasks.Tick(water, true, Today, Today.AddDays(-1));
+        Assert.False(DayTasks.IsDone(water, Today));
+        Assert.Equal([water], DayTasks.On(tasks, Today, Today));
+        Assert.Equal([water], DayTasks.On(tasks, Today.AddDays(40), Today));
+        Assert.Equal([water], DayTasks.On(tasks, Today.AddDays(-1), Today));
+        Assert.Empty(DayTasks.On(tasks, Today.AddDays(-2), Today)); // The past only shows what was done.
+        DayTasks.Tick(water, true, Today, Today);
+        Assert.True(DayTasks.IsDone(water, Today));
+        Assert.False(DayTasks.IsDone(water, Today.AddDays(1)));
+
+        DayTasks.Repeat(water, false, Today);
+        Assert.Equal((Today, (DateOnly?)Today, false), (water.Day, water.Done, water.Daily));
+        Assert.Empty(DayTasks.On(tasks, Today.AddDays(1), Today));
+        DayTasks.Repeat(water, true, Today);
+        Assert.True(DayTasks.IsDone(water, Today));
+    }
+
+    [Fact]
     public void Steps_skip_tasks_of_other_days()
     {
         List<TaskItem> tasks = [];

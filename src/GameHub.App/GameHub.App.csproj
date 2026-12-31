@@ -5,7 +5,7 @@
     <ApplicationIcon>Hub.ico</ApplicationIcon>
     <UseWPF>true</UseWPF>
     <RootNamespace>GameHub.App</RootNamespace>
-    <AssemblyName>DesktopGameHub</AssemblyName>
+    <AssemblyName>Desklean</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

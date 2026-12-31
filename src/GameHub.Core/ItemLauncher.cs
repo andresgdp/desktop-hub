@@ -16,8 +16,6 @@ public static class ItemLauncher
         if (!Directory.Exists(item.Path))
         {
             if (!File.Exists(item.Path)) return NotFound;
-            if (!item.AddedByHand && !SectionScanner.IsListed(item.Path))
-                return L.T("Este tipo de archivo no se puede abrir desde aquí.");
             // Opening a dead shortcut would make Windows show its own search dialog.
             if (item.Missing && Path.GetExtension(item.Path).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
                 return L.T("El programa al que apunta este acceso directo ya no existe.");
